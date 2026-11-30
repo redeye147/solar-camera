@@ -12,7 +12,7 @@
                                                                                     ▼
           ┌──────────────── ConoHa VPS（solar.redeye-lab.com）────────────────┐
           │ nginx: 閲覧サイト /images /monthly、/capture → solar-trigger(:5001) │
-          │ cron: check_rpi.py（毎時・撮影停止監視）/ daily_report.py（20:30）   │
+          │ cron: check_rpi.py（毎時・撮影停止監視）/ daily_report.py（20:05）   │
           └──────────────────────────────┬──────────────────────────────────────┘
                                          ▼ Gmail（→ LINE 転送）
 ```
@@ -22,10 +22,10 @@
 | 定時撮影 | Pi `capture.py`（4〜20時の毎時0分）→ カメラ RTSP → ConoHa `images/` へ scp |
 | 今すぐ撮影 | ブラウザ → ConoHa `/capture` → `trigger` 作成 → Pi `poll.py`（2分ごと）が撮影し、結果を `shot_result.json` に書いて `trigger` を削除 → 画面が成功・失敗を表示 |
 | 転送失敗 | Pi `retry/` に退避 → `poll.py` が再送 |
-| ネットワーク監視 | Pi `check_network.py`（5分ごと）→ 異常だけ ConoHa `network_alert.txt` に追記 → `daily_report.py`（20:30）がメール |
+| ネットワーク監視 | Pi `check_network.py`（5分ごと）→ 異常だけ ConoHa `network_alert.txt` に追記 → `daily_report.py`（20:05）がメール |
 | 撮影停止監視 | ConoHa `check_rpi.py`（毎時）→ 予定の撮影が2回続けて届かなければ [緊急]、再開で [復旧] |
 | 月次合成 | Pi `monthly_composite.py`（毎日21:05）→ ConoHa `monthly/` |
-| 通信量 | Pi `monthly_traffic.py`（毎月7日）→ ConoHa `traffic_report.txt` → 20:30 のメール |
+| 通信量 | Pi `monthly_traffic.py`（毎月7日）→ ConoHa `traffic_report.txt` → 20:05 のメール |
 | 遠隔保守 | Tailscale（`ssh pi@solarcam`）。状態の一覧は `~/solar/status.sh` |
 | 定期再起動 | Pi crontab `40 2 * * *` で `power_cut_prepare.sh`: SD カードを読み取り専用にしてタイマーコンセントの電源断（2:50〜2:55）を待つ。電源が切れなければ 3:10 に自分で再起動（タイマーの時計が10分進んでも20分遅れても安全）（切り替えは `setup_power_timer.sh`、旧方式は `0 3 * * *` の reboot） |
 
@@ -145,8 +145,8 @@ Raspberry Pi の crontab：
 | ファイル | 役割 | ConoHa の cron |
 | --- | --- | --- |
 | `server/check_rpi.py` | 撮影予定（4〜20時の毎時）に対し画像が2回続けて届かなければ停止アラート、再開で復旧通知 | `0 * * * *` |
-| `server/daily_report.py` | Pi から追記された異常ログ・通信量レポートを毎日メール（異常ログは直近60日・最新20件まで）。送信後は全件を `~/archive/` に追記保存して元ファイルを削除 | `30 20 * * *` |
-| `server/line_daily_report.py` | LINE 用の日報メール（発電量・金額・日射量・気温・今月累計・PCS/回線の状態・12時の写真）。件名「[日報]」を Gmail の GAS が LINE に転送。PCS の発電量の差・発電効率の低下（晴れの日が3回続けて直近30日の平常値の85%未満）・みえるーぷの警報・撮影の欠けを ⚠️ で知らせる。`--dry-run` で送らずに表示 | `0 22 * * *` |
+| `server/daily_report.py` | Pi から追記された異常ログ・通信量レポートを毎日メール（異常ログは直近60日・最新20件まで）。送信後は全件を `~/archive/` に追記保存して元ファイルを削除 | `5 20 * * *` |
+| `server/line_daily_report.py` | LINE 用の日報メール（発電量・PCS ごとの発電量・金額・日射量・気温・日射量からの見込み発電量・今月累計・PCS/回線の状態・12時の写真）。件名「[日報]」を Gmail の GAS が LINE に転送。PCS1/PCS2 の発電量の比が直近30日の平常の比から15%以上ずれた・発電効率の低下（晴れの日が3回続けて直近30日の平常値の85%未満）・みえるーぷの警報・撮影の欠けを ⚠️ で知らせる。見込みは直近30日の「日射量→発電量」の直線近似。`--dry-run` で送らずに表示（見込みの決定係数 R² も表示） | `5 20 * * *` |
 | `server/mieloop.py` | みえるーぷ（発電所の監視サービス）にログインし、日別 CSV（発電量・金額・日射量・気温）と警報一覧を取得。ログイン情報は `~/.solar_mieloop.conf`（chmod 600、リポジトリ外） | — |
 | `server/mailer.py` | 共通のメール送信。認証情報は `~/.solar_mail.conf`（chmod 600、リポジトリ外） | — |
 
@@ -201,7 +201,7 @@ sudo nmcli connection modify eth0-auto ipv4.never-default no ipv4.route-metric 6
 3. 新しい版の文法チェック（Python・sh）。誤りがあれば更新しない
 4. 適用後、約6分待って（check_network・poll が新しいコードで動く）健康診断とログの Traceback を確認。だめなら元の版に戻す
 5. `server/`・画面のファイルが変わっていれば ConoHa へ配置
-6. 結果（更新・見送り・巻き戻し）は異常通知として 20:30 のメールに載る
+6. 結果（更新・見送り・巻き戻し）は異常通知として 20:05 のメールに載る
 
 自動で更新するのはリポジトリのファイルだけ。crontab・NetworkManager・systemd などのシステム設定は手動で行う。
 
@@ -241,7 +241,7 @@ tail ~/solar/update.log                    # 実行の記録
 - `setup_persistent_journal.sh`: システムのログを再起動後も残す（上限50MB）。再起動・停止の原因は `journalctl --list-boots` で起動を選び、`journalctl -b -1 -k`（1つ前の起動のカーネルログ）などで調べる
 - 起動から10分以内に検出して自動で直った断・SIM不調は記録（`network.log`）だけで通知しない（毎日3時の再起動直後は SIM がつながらないことが多く、ModemManager 再起動で直るため）。10分を過ぎても直らなければ通知
 4. 復旧できない状態が `NET_REBOOT_AFTER_RUNS` 回（既定6回=30分）続くごとに再起動
-5. 異常（断の検出・復旧、SIM切替、再起動）だけを `network_alert.txt` に記録し、まだ送っていない行だけを ConoHa の `network_alert.txt` に追記（ConoHa の `daily_report.py` が毎日 20:30 にメールし、送信後に消す）
+5. 異常（断の検出・復旧、SIM切替、再起動）だけを `network_alert.txt` に記録し、まだ送っていない行だけを ConoHa の `network_alert.txt` に追記（ConoHa の `daily_report.py` が毎日 20:05 にメールし、送信後に消す）
 6. 経路変更（ケーブル抜き差しなど）は異常ではないので `network.log` に記録するだけ
 
 ### 月次サマリー（`monthly_composite.py`）

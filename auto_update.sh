@@ -10,7 +10,7 @@
 #   6. 約6分待ち（check_network・poll が新しいコードで動く）、健康診断と
 #      ログのエラー（Traceback）を確認。だめなら元の版に戻す
 #   7. server/ や画面のファイルが変わっていれば ConoHa へ配置（deploy.sh）
-#   結果は異常通知（20:30 のメール）で知らせる。
+#   結果は異常通知（20:05 のメール）で知らせる。
 #
 # 使い方:
 #   ./auto_update.sh --install   crontab に登録（何度実行しても1行だけ）
@@ -42,7 +42,7 @@ LOGS="network.log poll.log capture.log"
 
 ts() { date '+%F %T'; }
 log() { echo "$(ts) $*"; }
-notify() {   # 異常通知（check_network.py が次の実行で ConoHa へ送り、20:30 のメールに載る）
+notify() {   # 異常通知（check_network.py が次の実行で ConoHa へ送り、20:05 のメールに載る）
   local line="$(ts) $*"
   echo "$line"
   echo "$line" >> network_alert.txt

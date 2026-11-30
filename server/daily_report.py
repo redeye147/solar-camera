@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""毎日のレポートメール（ConoHa の cron: 30 20 * * *）。
+"""毎日のレポートメール（ConoHa の cron: 5 20 * * *）。
 
 Raspberry Pi から追記されたネットワーク異常ログ (network_alert.txt) と
 通信量レポート (traffic_report.txt) があればメールし、送信後は
