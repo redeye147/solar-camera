@@ -54,7 +54,7 @@ st=$(cat ~/check_rpi_state.json 2>/dev/null)
 case "$st" in *alerted*true*) ng "撮影停止アラート発信中: $st" ;; *) ok "撮影停止アラートなし" ;; esac
 echo "  停止監視の最終確認: $(tail -1 ~/check_rpi.log 2>/dev/null)"
 a=0; [ -f "$W/network_alert.txt" ] && a=$(wc -l < "$W/network_alert.txt")
-echo "  今夜20:30のメールに載る異常: ${a} 件"
+echo "  今夜20:05のメールに載る異常: ${a} 件"
 echo "  ディスク使用率: $(df -h / | awk 'NR==2{print $5}')"
 echo "[cron]"
 crontab -l 2>/dev/null | grep -vE '^\s*(#|$)' | sed -E 's#/usr/bin/python3 /home/solar/##; s#>>.*##; s/^/  /'

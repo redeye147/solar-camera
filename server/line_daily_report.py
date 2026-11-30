@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""LINE 用の日報メール（ConoHa の cron: 0 22 * * *）。
+"""LINE 用の日報メール（ConoHa の cron: 5 20 * * *）。
 
 件名「[日報] 太陽光発電所 …」のメールを自分宛てに送ると、Gmail の GAS が
 本文を LINE に送り、本文の「PHOTO: URL」行を写真として送る。
@@ -7,8 +7,13 @@
   line_daily_report.py            日報を送る
   line_daily_report.py --dry-run  送らずに本文を表示する（確認用）
 
+日射量からの見込み発電量:
+  直近 EXP_DAYS 日の「平均日射量 → 発電量」を直線で近似し、今日の日射量なら
+  どれだけ発電するはずかを出す（実績 ÷ 見込み も表示）。
+
 知らせる異常（⚠️）:
-  - PCS のどちらかの発電量が、もう一方の半分未満（一部停止の可能性）
+  - PCS1 と PCS2 の発電量の比が、直近30日の平常の比から 15% 以上ずれた
+    （平常の比が求められないうちは、片方がもう一方の半分未満）→ 一部停止の可能性
   - 晴れの日（平均日射量 100W/m2 以上）が EFF_STREAK 回続けて、発電効率（kWh÷日射量）が
     直近60日の晴れの日の中央値の 85% 未満（汚れ・影・故障の可能性）
   - みえるーぷの警報（軽故障・重故障、毎晩の「DC入力不足電圧」以外の通知）
@@ -30,7 +35,12 @@ EFF_WARN_RATIO = 0.85                 # 平常の発電効率に対してこれ�
 EFF_MIN_SAMPLES = 5                   # 平常値の計算に必要な晴れの日の数
 EFF_STREAK = 3                        # 晴れの日がこの回数続けて低いときだけ警告
 EFF_BASE_DAYS = 30                    # 平常値に使う期間（日）。季節の変化に追従するため短め
-PCS_WARN_RATIO = 0.5                  # PCS 間の発電量の比がこれ未満で警告
+PCS_WARN_RATIO = 0.5                  # 平常の比が無いとき: PCS 間の比がこれ未満で警告
+PCS_DEV_WARN = 0.85                   # PCS1/PCS2 の比が平常の比のこれ未満（または逆数超え）で警告
+PCS_MIN_KWH = 5                       # 合計発電量がこれ未満の日は PCS を比べない（誤差が大きい）
+EXP_DAYS = 30                         # 見込み発電量の計算に使う日数
+EXP_MIN_SAMPLES = 10
+EXP_MIN_IRR = 10                      # これ未満の日射量の日は見込みの計算に使わない
 ROUTINE_ALERT_CODES = {"0064"}        # 毎晩の DC入力不足電圧（日没）は知らせない
 WEEKDAY = "月火水木金土日"
 
@@ -67,7 +77,77 @@ def efficiency_streak(hist, today):
     return ratios if all(r < EFF_WARN_RATIO for r in ratios) else None
 
 
-def solar_section(today, warnings):
+def fit_line(pts):
+    """最小二乗法で y = a*x + b。(a, b, 決定係数 R²) を返す。"""
+    n = len(pts)
+    mx = sum(x for x, _ in pts) / n
+    my = sum(y for _, y in pts) / n
+    sxx = sum((x - mx) ** 2 for x, _ in pts)
+    sxy = sum((x - mx) * (y - my) for x, y in pts)
+    syy = sum((y - my) ** 2 for _, y in pts)
+    if not sxx:
+        return None
+    a = sxy / sxx
+    r2 = (sxy * sxy / (sxx * syy)) if syy else 0.0
+    return a, my - a * mx, r2
+
+
+def expected_kwh(hist, today, irr):
+    """直近 EXP_DAYS 日（今日を除く）から、日射量 irr のときの見込み発電量。
+    (見込み kWh, R², 使った日数) か None を返す。"""
+    pts = [(r["irr"], r["kwh"]) for r in hist
+           if today - timedelta(days=EXP_DAYS) <= r["date"] < today
+           and r["kwh"] is not None and r["irr"] is not None and r["irr"] >= EXP_MIN_IRR]
+    if len(pts) < EXP_MIN_SAMPLES or irr is None:
+        return None
+    fit = fit_line(pts)
+    if not fit:
+        return None
+    a, b, r2 = fit
+    return max(a * irr + b, 0.0), r2, len(pts)
+
+
+def pcs_check(per, totals, today):
+    """PCS ごとの発電量 per = {pcs: {date: kWh}} から、今日の値と警告を返す。
+    (今日の {pcs: kWh} か None, 警告文か None)。値が取れない・合計と合わない
+    （PCS 別に取れていない）ときは (None, None)。"""
+    if len(PCS_IDS) != 2:
+        return None, None
+    p1, p2 = PCS_IDS
+
+    def pair(d):
+        v1, v2, tot = per[p1].get(d), per[p2].get(d), totals.get(d)
+        if v1 is None or v2 is None or not tot or abs(v1 + v2 - tot) > tot * 0.1:
+            return None
+        return v1, v2
+
+    now = pair(today)
+    if not now:
+        return None, None
+    vals = dict(zip(PCS_IDS, now))
+    v1, v2 = now
+    if v1 + v2 < PCS_MIN_KWH or min(now) <= 0:
+        if max(now) >= PCS_MIN_KWH / 2 and min(now) <= 0:
+            return vals, f"⚠️ PCS{p1 if v1 <= 0 else p2} の発電量が 0（停止の可能性）"
+        return vals, None
+
+    base = []
+    for i in range(1, 31):
+        pr = pair(today - timedelta(days=i))
+        if pr and sum(pr) >= PCS_MIN_KWH and min(pr) > 0:
+            base.append(pr[0] / pr[1])
+    if len(base) >= EFF_MIN_SAMPLES:
+        rel = (v1 / v2) / statistics.median(base)
+        if rel < PCS_DEV_WARN:
+            return vals, f"⚠️ PCS{p1} の発電量が平常より約 {1 - rel:.0%} 少ない（一部停止・汚れの可能性）"
+        if rel > 1 / PCS_DEV_WARN:
+            return vals, f"⚠️ PCS{p2} の発電量が平常より約 {1 - 1 / rel:.0%} 少ない（一部停止・汚れの可能性）"
+    elif min(now) / max(now) < PCS_WARN_RATIO:
+        return vals, f"⚠️ PCS の発電量に差（PCS{p1} {v1:.1f} / PCS{p2} {v2:.1f} kWh）一部停止の可能性"
+    return vals, None
+
+
+def solar_section(today, warnings, info=None):
     """発電量の行と、発電に関する警告を返す。取得できなければ説明の行を返す。"""
     step = "ログイン"
     try:
@@ -86,8 +166,21 @@ def solar_section(today, warnings):
     mk = sum(r["kwh"] or 0 for r in month)
     my = sum(r["yen"] or 0 for r in month)
     lines = []
+    # PCS ごとの発電量（直近30日分。平常の比と比べるため）
+    pcs_today, pcs_warn = None, None
+    try:
+        per = {p: {x["date"]: x["kwh"] for x in m.days(today - timedelta(days=30), today, pcs_id=p)}
+               for p in PCS_IDS}
+        pcs_today, pcs_warn = pcs_check(per, {r["date"]: r["kwh"] for r in hist}, today)
+    except Exception:
+        pass  # PCS 個別が取れなくても日報は送る
+    if info is not None:
+        info["pcs_compared"] = pcs_today is not None
+
     if t and t["kwh"] is not None:
         lines.append(f"{sky(t['irr'])} 発電量 {t['kwh']:.1f} kWh（{yen(t['yen'])}）")
+        if pcs_today:
+            lines.append("   " + "・".join(f"PCS{p} {v:.1f}" for p, v in pcs_today.items()) + " kWh")
         extra = []
         if t["irr"] is not None:
             extra.append(f"日射量 {t['irr']:.0f} W/m²")
@@ -95,6 +188,11 @@ def solar_section(today, warnings):
             extra.append(f"気温 {t['temp']:.0f}℃")
         if extra:
             lines.append("   " + "・".join(extra))
+        exp = expected_kwh(hist, today, t["irr"])
+        if exp and exp[0] > 0:
+            lines.append(f"   日射量からの見込み {exp[0]:.1f} kWh（実績 {t['kwh'] / exp[0]:.0%}）")
+            if info is not None:
+                info["fit"] = f"見込みの計算: 直近{EXP_DAYS}日のうち {exp[2]} 日・決定係数 R²={exp[1]:.2f}"
     else:
         lines.append("☀ 発電量 今日のデータがまだありません")
     lines.append(f"📅 今月 {mk:,.0f} kWh（{yen(my)}）")
@@ -106,21 +204,8 @@ def solar_section(today, warnings):
         warnings.append(f"⚠️ 発電効率の低下が晴れの日 {EFF_STREAK} 回続いています"
                         f"（平常の {txt}）パネルの汚れ・影・故障の可能性")
 
-    # PCS ごとの発電量（取れる場合だけ比べる）
-    try:
-        per = {}
-        for p in PCS_IDS:
-            r = {x["date"]: x for x in m.days(today, today, pcs_id=p)}.get(today)
-            per[p] = r["kwh"] if r else None
-        vals = [v for v in per.values() if v is not None]
-        total = t["kwh"] if t else None
-        if (len(vals) == len(PCS_IDS) and total and total >= 5
-                and abs(sum(vals) - total) <= total * 0.1 and max(vals) > 0):
-            if min(vals) / max(vals) < PCS_WARN_RATIO:
-                detail = " / ".join(f"PCS{p} {v:.1f}kWh" for p, v in per.items())
-                warnings.append(f"⚠️ PCS の発電量に差（{detail}）一部停止の可能性")
-    except Exception:
-        pass  # PCS 個別が取れなくても日報は送る
+    if pcs_warn:
+        warnings.append(pcs_warn)
 
     # みえるーぷの警報（今日発生、日没の定常通知を除く）
     try:
@@ -132,7 +217,7 @@ def solar_section(today, warnings):
     return lines, True
 
 
-def system_section(today, warnings, pcs_known=True):
+def system_section(today, warnings, pcs_known=True, pcs_compared=True):
     """カメラ・回線の状態。"""
     names = [os.path.basename(f) for f in glob.glob(f"{IMAGE_DIR}/{today:%Y%m%d}_*.jpg")]
     shot = {n[9:11] for n in names if n[11:13] == "00"}            # 定時（:00）の撮影
@@ -147,7 +232,7 @@ def system_section(today, warnings, pcs_known=True):
             with open(path, encoding="utf-8") as f:
                 net += sum(1 for l in f if l.startswith(f"{today:%Y-%m-%d}"))
     if net:
-        warnings.append(f"⚠️ 回線の異常記録 {net} 件（20:30 のメール参照）")
+        warnings.append(f"⚠️ 回線の異常記録 {net} 件（20:05 のメール参照）")
     try:
         with open(RPI_STATE) as f:
             if json.load(f).get("alerted"):
@@ -157,7 +242,8 @@ def system_section(today, warnings, pcs_known=True):
 
     pcs_ok = not any("PCS" in w for w in warnings)
     net_ok = not net
-    pcs_txt = ("不明" if not pcs_known else "正常 ✅" if pcs_ok else "要確認 ⚠️")
+    pcs_txt = ("不明" if not pcs_known else "要確認 ⚠️" if not pcs_ok
+               else "正常 ✅" if pcs_compared else "警報なし ✅（発電量の比較なし）")
     return [f"   PCS {len(PCS_IDS)}台 {pcs_txt}"
             f"　回線 {'異常なし ✅' if net_ok else '要確認 ⚠️'}"], sorted(names)
 
@@ -168,10 +254,11 @@ def photo_url(names):
     return f"{SITE}/images/{pick}" if pick else None
 
 
-def build(today):
+def build(today, info=None):
     warnings = []
-    lines, pcs_known = solar_section(today, warnings)
-    sys_lines, names = system_section(today, warnings, pcs_known)
+    lines, pcs_known = solar_section(today, warnings, info)
+    info = {} if info is None else info
+    sys_lines, names = system_section(today, warnings, pcs_known, info.get("pcs_compared", False))
     body = "\n".join(lines) + "\n🔧 システム\n" + "\n".join(sys_lines)
     if warnings:
         body += "\n" + "\n".join(warnings)
@@ -184,9 +271,13 @@ def build(today):
 
 
 def main():
-    subject, body = build(date.today())
+    info = {}
+    subject, body = build(date.today(), info)
     if "--dry-run" in sys.argv:
         print(subject); print(); print(body)
+        print("\n--- 確認用（送信されません）---")
+        print(info.get("fit", "見込みの計算: データ不足で出せません"))
+        print("PCS ごとの比較: " + ("できた" if info.get("pcs_compared") else "できなかった（PCS別のデータなし）"))
         return
     print("送信成功" if mailer.send(subject, body) else "送信失敗")
 

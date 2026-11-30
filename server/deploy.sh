@@ -43,8 +43,15 @@ REMOTE
 scp "${SSH_OPTS[@]}" server/mailer.py server/check_rpi.py server/daily_report.py \
     server/mieloop.py server/line_daily_report.py "$H":
 scp "${SSH_OPTS[@]}" index.html monthly.html "$H:$W/"   # 閲覧サイトの画面
-# LINE 日報（毎日 22:00）の cron が無ければ追加（何度実行しても1行だけ）
-ssh "${SSH_OPTS[@]}" "$H" 'crontab -l 2>/dev/null | grep -q line_daily_report.py || \
-  { crontab -l 2>/dev/null; echo "0 22 * * * /usr/bin/python3 /home/solar/line_daily_report.py >> /home/solar/line_daily_report.log 2>&1"; } | crontab -'
+# LINE 日報と異常ログのメールを毎日 20:05 に送る（20:00 の写真が届いてから）。
+# LINE 日報の行が無ければ追加し、両方の時刻を 20:05 にそろえる（何度実行しても同じ結果）
+ssh "${SSH_OPTS[@]}" "$H" 'bash -s' <<'CRON'
+cur=$(crontab -l 2>/dev/null)   # 先に全部読んでから書き込む（他の行を消さないため）
+echo "$cur" | grep -q line_daily_report.py || \
+  cur="$cur"$'\n'"5 20 * * * /usr/bin/python3 /home/solar/line_daily_report.py >> /home/solar/line_daily_report.log 2>&1"
+printf '%s\n' "$cur" | grep -v '^$' \
+  | sed -E '/daily_report\.py/ s/^[0-9*,\/-]+[[:space:]]+[0-9*,\/-]+[[:space:]]/5 20 /' | crontab -
+crontab -l | grep daily_report.py | sed 's/^/  cron: /'
+CRON
 echo "配置完了。動作確認:"
 ssh "${SSH_OPTS[@]}" "$H" 'cd ~ && python3 check_rpi.py'
