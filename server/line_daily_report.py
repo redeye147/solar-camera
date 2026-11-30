@@ -7,6 +7,12 @@
   line_daily_report.py            日報を送る
   line_daily_report.py --dry-run  送らずに本文を表示する（確認用）
 
+天気（1行目）:
+  Open-Meteo（無料・登録不要）から、府馬付近（WEATHER_LAT/LON、地区の中心あたり）の
+  天気・最高/最低気温・降水量を取る。気象モデルの値で、発電所の実測ではない。
+  天気は 6〜18 時でいちばん多かった天気。降水が 1mm 以上あれば「一時雨」などを付ける。
+  取れない日は天気の行を出さずに送る。
+
 日射量からの見込み発電量:
   直近 EXP_DAYS 日の「平均日射量 → 発電量」を直線で近似し、今日の日射量なら
   どれだけ発電するはずかを出す（実績 ÷ 見込み も表示）。
@@ -19,7 +25,8 @@
   - みえるーぷの警報（軽故障・重故障、毎晩の「DC入力不足電圧」以外の通知）
   - 撮影の欠け、ネットワークの異常、撮影停止アラート
 """
-import glob, json, os, re, statistics, sys
+import glob, json, os, re, statistics, sys, urllib.parse, urllib.request
+from collections import Counter
 from datetime import date, datetime, timedelta
 import mailer
 
@@ -43,16 +50,62 @@ EXP_MIN_SAMPLES = 10
 EXP_MIN_IRR = 10                      # これ未満の日射量の日は見込みの計算に使わない
 ROUTINE_ALERT_CODES = {"0064"}        # 毎晩の DC入力不足電圧（日没）は知らせない
 WEEKDAY = "月火水木金土日"
+WEATHER_LAT, WEATHER_LON = 35.79, 140.57   # 香取市府馬あたり（地区の中心。発電所の位置ではない）
+WEATHER_URL = "https://api.open-meteo.com/v1/forecast"
+WEATHER_HOURS = range(6, 19)          # 天気を決める時間帯（6〜18時）
+# WMO 天気コード → (表示, 絵文字)
+WMO = [((0,), "快晴", "☀"), ((1,), "晴れ", "☀"), ((2,), "晴れ時々くもり", "⛅"),
+       ((3,), "くもり", "☁"), ((45, 48), "霧", "🌫"), ((51, 53, 55, 56, 57), "霧雨", "🌦"),
+       ((61, 63, 66, 80, 81), "雨", "🌧"), ((65, 67, 82), "大雨", "🌧"),
+       ((71, 73, 75, 77, 85, 86), "雪", "❄"), ((95, 96, 99), "雷雨", "⛈")]
 
 
 def yen(v):
     return f"{round(v):,}円" if v is not None else "-"
 
 
-def sky(irr):
-    if irr is None:
-        return "☀"
-    return "☀" if irr >= SUNNY_IRR else ("⛅" if irr >= 50 else "☁")
+def wmo(code):
+    for codes, name, icon in WMO:
+        if code in codes:
+            return name, icon
+    return None, None
+
+
+def fetch_weather(today):
+    """Open-Meteo から今日の天気。{code, tmax, tmin, rain, codes} か None。"""
+    q = urllib.parse.urlencode({
+        "latitude": WEATHER_LAT, "longitude": WEATHER_LON, "timezone": "Asia/Tokyo",
+        "start_date": today.isoformat(), "end_date": today.isoformat(),
+        "hourly": "weather_code",
+        "daily": "temperature_2m_max,temperature_2m_min,precipitation_sum"})
+    req = urllib.request.Request(f"{WEATHER_URL}?{q}", headers={"User-Agent": "solar-daily-report"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        d = json.load(r)
+    hours = [(t, c) for t, c in zip(d["hourly"]["time"], d["hourly"]["weather_code"]) if c is not None]
+    codes = [c for t, c in hours if int(t[11:13]) in WEATHER_HOURS]
+    if not codes:
+        return None
+    count = Counter(codes)
+    top = max(count, key=lambda c: (count[c], c))   # 同数なら悪いほう（コードが大きいほう）
+    dy = d["daily"]
+    return {"code": top, "codes": set(codes), "tmax": dy["temperature_2m_max"][0],
+            "tmin": dy["temperature_2m_min"][0], "rain": dy["precipitation_sum"][0]}
+
+
+def weather_line(w):
+    """天気の行（例: ☀ 晴れ　最高 14℃・最低 2℃・降水 0mm）。"""
+    name, icon = wmo(w["code"])
+    if not name:
+        return None
+    rain = w["rain"] or 0
+    if rain >= 1 and w["code"] < 51:                  # 主にくもり・晴れでも雨や雪があった
+        snow = any(c in (71, 73, 75, 77, 85, 86) for c in w["codes"])
+        name += "（一時雪）" if snow else "（一時雨）"
+    parts = []
+    if w["tmax"] is not None and w["tmin"] is not None:
+        parts.append(f"最高 {w['tmax']:.0f}℃・最低 {w['tmin']:.0f}℃")
+    parts.append(f"降水 {rain:.0f}mm")
+    return f"{icon} {name}　" + "・".join(parts)
 
 
 def efficiency_streak(hist, today):
@@ -158,7 +211,7 @@ def solar_section(today, warnings, info=None):
     except Exception as e:
         code = getattr(e, "code", "")
         warnings.append(f"⚠️ みえるーぷから発電量を取得できません（{step}: {type(e).__name__} {code}）".replace(" ）", "）"))
-        return ["☀ 発電量 取得できませんでした"], False
+        return ["⚡ 発電量 取得できませんでした"], False
 
     by_date = {r["date"]: r for r in hist}
     t = by_date.get(today)
@@ -178,23 +231,18 @@ def solar_section(today, warnings, info=None):
         info["pcs_compared"] = pcs_today is not None
 
     if t and t["kwh"] is not None:
-        lines.append(f"{sky(t['irr'])} 発電量 {t['kwh']:.1f} kWh（{yen(t['yen'])}）")
+        lines.append(f"⚡ 発電量 {t['kwh']:.1f} kWh（{yen(t['yen'])}）")
         if pcs_today:
             lines.append("   " + "・".join(f"PCS{p} {v:.1f}" for p, v in pcs_today.items()) + " kWh")
-        extra = []
         if t["irr"] is not None:
-            extra.append(f"日射量 {t['irr']:.0f} W/m²")
-        if t["temp"] is not None:
-            extra.append(f"気温 {t['temp']:.0f}℃")
-        if extra:
-            lines.append("   " + "・".join(extra))
+            lines.append(f"   日射量 {t['irr']:.0f} W/m²")
         exp = expected_kwh(hist, today, t["irr"])
         if exp and exp[0] > 0:
             lines.append(f"   日射量からの見込み {exp[0]:.1f} kWh（実績 {t['kwh'] / exp[0]:.0%}）")
             if info is not None:
                 info["fit"] = f"見込みの計算: 直近{EXP_DAYS}日のうち {exp[2]} 日・決定係数 R²={exp[1]:.2f}"
     else:
-        lines.append("☀ 発電量 今日のデータがまだありません")
+        lines.append("⚡ 発電量 今日のデータがまだありません")
     lines.append(f"📅 今月 {mk:,.0f} kWh（{yen(my)}）")
 
     # 発電効率の低下（晴れの日が EFF_STREAK 回続けて平常の 85% 未満のときだけ警告）
@@ -255,9 +303,16 @@ def photo_url(names):
 
 
 def build(today, info=None):
+    info = {} if info is None else info
     warnings = []
     lines, pcs_known = solar_section(today, warnings, info)
-    info = {} if info is None else info
+    try:
+        wl = weather_line(fetch_weather(today) or {"code": None})
+    except Exception as e:
+        wl = None
+        info["weather"] = f"天気: 取得できず（{type(e).__name__}）"
+    if wl:
+        lines.insert(0, wl)
     sys_lines, names = system_section(today, warnings, pcs_known, info.get("pcs_compared", False))
     body = "\n".join(lines) + "\n🔧 システム\n" + "\n".join(sys_lines)
     if warnings:
@@ -277,6 +332,8 @@ def main():
         print(subject); print(); print(body)
         print("\n--- 確認用（送信されません）---")
         print(info.get("fit", "見込みの計算: データ不足で出せません"))
+        if "weather" in info:
+            print(info["weather"])
         print("PCS ごとの比較: " + ("できた" if info.get("pcs_compared") else "できなかった（PCS別のデータなし）"))
         return
     print("送信成功" if mailer.send(subject, body) else "送信失敗")
