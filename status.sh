@@ -9,6 +9,17 @@ na() { echo "  ー $*"; }
 
 echo "===== Raspberry Pi (solarcam) ====="
 echo "  時刻: $(date '+%F %T') / 起動: $(uptime -s)"
+# 毎晩の電源断（2:40 準備 → 2:50 タイマーで OFF → 2:55 ON。切れなければ 3:10 に自分で再起動）
+boot=$(uptime -s); bhm=$(date -d "$boot" +%H%M); bday=$(date -d "$boot" +%F)
+if [ "$bday" != "$(date +%F)" ] && [ "$(date +%H%M)" -gt 0320 ]; then
+  ng "毎晩の電源断: 今朝は起動していない（2:40 の準備が動いていない可能性。crontab を確認）"
+elif [ "$bhm" -ge 0250 ] && [ "$bhm" -le 0305 ]; then
+  ok "毎晩の電源断: タイマーで正常に入り直した（起動 ${bhm:0:2}:${bhm:2}）"
+elif [ "$bhm" -ge 0306 ] && [ "$bhm" -le 0315 ]; then
+  ng "毎晩の電源断: タイマーが電源を切らず、Pi が 3:10 に自分で再起動（タイマーの時計・AUTO・配線を確認）"
+else
+  na "最後の起動 ${bhm:0:2}:${bhm:2} は毎晩の電源断ではない（停電・手動・回線監視の再起動など。network.log を確認）"
+fi
 if [ -z "$(git status --porcelain --untracked-files=no)" ]; then
   ok "コード: $(git log --oneline -1 | cut -c1-60)（GitHub の main と同じ）"
 else
