@@ -265,6 +265,11 @@ def solar_section(today, warnings, info=None):
     return lines, True
 
 
+def is_info(line):
+    """異常ではないお知らせの行（自動更新の成功）。"""
+    return "自動更新しました" in line
+
+
 def system_section(today, warnings, pcs_known=True, pcs_compared=True):
     """カメラ・回線の状態。"""
     names = [os.path.basename(f) for f in glob.glob(f"{IMAGE_DIR}/{today:%Y%m%d}_*.jpg")]
@@ -274,13 +279,18 @@ def system_section(today, warnings, pcs_known=True, pcs_compared=True):
     if got < len(expected):
         warnings.append(f"⚠️ 撮影 {got}/{len(expected)} 回（欠けあり）")
 
-    net = 0
+    seen = set()   # 20:05 のメールが送信後にアーカイブへ移すので、両方を見て重複を除く
     for path in (ALERT_FILE, ALERT_ARCHIVE):
         if os.path.exists(path):
             with open(path, encoding="utf-8") as f:
-                net += sum(1 for l in f if l.startswith(f"{today:%Y-%m-%d}"))
+                seen.update(l.strip() for l in f if l.startswith(f"{today:%Y-%m-%d}"))
+    seen = {l for l in seen if not is_info(l)}           # 自動更新の成功はお知らせなので数えない
+    upd = sum(1 for l in seen if "自動更新" in l)
+    net = len(seen) - upd
     if net:
         warnings.append(f"⚠️ 回線の異常記録 {net} 件（20:05 のメール参照）")
+    if upd:
+        warnings.append(f"⚠️ 自動更新の問題 {upd} 件（20:05 のメール参照）")
     try:
         with open(RPI_STATE) as f:
             if json.load(f).get("alerted"):

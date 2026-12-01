@@ -77,7 +77,9 @@ def main(now=None):
     if traffic:
         body += f"\n{traffic}\n"
     body += f"---\n{SITE}"
-    subject = (f"[要確認] 監視カメラ 異常あり {today}" if alert
+    # 自動更新の成功のお知らせだけなら異常扱いしない
+    problem = any(l.strip() and "自動更新しました" not in l for l in alert.splitlines())
+    subject = (f"[要確認] 監視カメラ 異常あり {today}" if problem
                else f"[監視カメラ] レポート {today}")
 
     if mailer.send(subject, body):
