@@ -200,6 +200,19 @@ def pcs_check(per, totals, today):
     return vals, None
 
 
+def pcs_ratio_summary(per):
+    """確認用: 直近の PCS1÷PCS2 の比（発電 PCS_MIN_KWH 以上の日）の要約。"""
+    p1, p2 = PCS_IDS[:2]
+    rows = sorted((d, per[p1][d], per[p2][d]) for d in per[p1]
+                  if per[p2].get(d) and per[p1][d] is not None and per[p1][d] + per[p2][d] >= PCS_MIN_KWH)
+    if not rows:
+        return "PCS の比: データなし"
+    ratios = [a / b for _, a, b in rows]
+    recent = "・".join(f"{d.month}/{d.day} {a:.1f}/{b:.1f}" for d, a, b in rows[-5:])
+    return (f"PCS{p1}÷PCS{p2} の比: 中央値 {statistics.median(ratios):.2f}（最小 {min(ratios):.2f}・"
+            f"最大 {max(ratios):.2f}・{len(rows)}日）\n  直近: {recent} kWh")
+
+
 def solar_section(today, warnings, info=None):
     """発電量の行と、発電に関する警告を返す。取得できなければ説明の行を返す。"""
     step = "ログイン"
@@ -222,9 +235,11 @@ def solar_section(today, warnings, info=None):
     # PCS ごとの発電量（直近30日分。平常の比と比べるため）
     pcs_today, pcs_warn = None, None
     try:
-        per = {p: {x["date"]: x["kwh"] for x in m.days(today - timedelta(days=30), today, pcs_id=p)}
-               for p in PCS_IDS}
+        per = m.pcs_days(today - timedelta(days=30), today)
+        per = {p: per.get(p, {}) for p in PCS_IDS}
         pcs_today, pcs_warn = pcs_check(per, {r["date"]: r["kwh"] for r in hist}, today)
+        if info is not None:
+            info["pcs_hist"] = pcs_ratio_summary(per)
     except Exception:
         pass  # PCS 個別が取れなくても日報は送る
     if info is not None:
@@ -345,6 +360,8 @@ def main():
         if "weather" in info:
             print(info["weather"])
         print("PCS ごとの比較: " + ("できた" if info.get("pcs_compared") else "できなかった（PCS別のデータなし）"))
+        if "pcs_hist" in info:
+            print(info["pcs_hist"])
         return
     print("送信成功" if mailer.send(subject, body) else "送信失敗")
 

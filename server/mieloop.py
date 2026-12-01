@@ -94,6 +94,29 @@ class Mieloop:
                          "temp": _num(r[4]) if len(r) > 4 else None})
         return rows
 
+    def pcs_days(self, start, end):
+        """PCS ごとの日別発電量 {PCS番号: {date: kWh}}（画面の「PCS個別発電量」と同じ）。"""
+        f = self._csv_form()
+        f.update({"type": "day", "power_disp_type": "detail", "pcs_id": "",
+                  "date[year]": end.year, "date[month]": f"{end.month:02d}",
+                  "date[day]": f"{end.day:02d}",
+                  "start_date[year]": start.year, "start_date[month]": f"{start.month:02d}",
+                  "start_date[day]": f"{start.day:02d}",
+                  "end_date[year]": end.year, "end_date[month]": f"{end.month:02d}",
+                  "end_date[day]": f"{end.day:02d}"})
+        raw = self._open(f"{BASE}/plant/csv_download", f).read()
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = raw.decode("cp932")
+        out = {}
+        for r in list(csv.reader(io.StringIO(text)))[1:]:      # 年月日, PCS 番号, 発電量, 金額
+            m = re.match(r"(\d+)年(\d+)月(\d+)日", r[0] if r else "")
+            if not m or len(r) < 3:
+                continue
+            out.setdefault(r[1].strip(), {})[date(*map(int, m.groups()))] = _num(r[2])
+        return out
+
     def alerts(self):
         """警報一覧（新しい順）[{pcs, level, code, occurred, resolved, message}]。"""
         h = self._get(f"{BASE}/alert/index?plant_id={PLANT_ID}")
