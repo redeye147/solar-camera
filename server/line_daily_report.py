@@ -18,17 +18,17 @@
   どれだけ発電するはずかを出す（実績 ÷ 見込み も表示）。
 
 知らせる異常（⚠️）:
-  - PCS1÷PCS2 の比（直近14日の晴れの日の中央値）が、例年の同時期より 15% 以上悪い
-    → 影・汚れ・一部停止の可能性。2台は同じ容量だが PCS2 側は冬に影がかかり、比は
-    季節で 1.1（初夏）〜2（冬）と変わるため、過去3年それぞれの今日の前後15日（晴れの日）の
-    比のうち 1:1 にいちばん近い年（いちばん良かった年）と比べる。過去の年のデータが
-    無ければ直近30日と比べる。比の値は毎日 PCS の行に表示する
+  - PCS1÷PCS2 の比（直近14日の晴れの日の中央値）が、去年の同時期（今日の前後15日・
+    晴れの日）より 15% 以上悪い → 影・汚れ・一部停止の可能性。2台は同じ容量だが PCS2 側は
+    冬に影がかかり、比は季節で 1.1（初夏）〜2.4（冬）と変わるため、同じ時期どうしで比べる。
+    去年が無ければいちばん近い年、過去の年のデータが無ければ直近30日と比べる。
+    比の値は毎日 PCS の行に表示し、過去3年の比は --dry-run で表示する
   - 晴れの日（平均日射量 100W/m2 以上）が EFF_STREAK 回続けて、発電効率（kWh÷日射量）が
     直近60日の晴れの日の中央値の 85% 未満（汚れ・影・故障の可能性）
   - みえるーぷの警報（軽故障・重故障、毎晩の「DC入力不足電圧」以外の通知）
   - 撮影の欠け、ネットワークの異常、撮影停止アラート
 """
-import glob, json, math, os, re, statistics, sys, urllib.parse, urllib.request
+import glob, json, os, re, statistics, sys, urllib.parse, urllib.request
 from collections import Counter
 from datetime import date, datetime, timedelta
 import mailer
@@ -227,16 +227,19 @@ def pcs_check(recent, past, today):
             f"{f'{now:.2f}（{len(cur)}日）' if now else 'なし'} / 例年の同時期: {yrs or 'データなし'}")
 
     if years:
-        best_y = min(years, key=lambda y: abs(math.log(years[y])))
-        base, label = years[best_y], f"{today.year - best_y}年の同時期"
+        # 去年（無ければいちばん近い年）と比べる。いちばん良かった年と比べると、影の対策を
+        # するまで冬は毎日警告になるため（長い悪化は確認用の各年の比で見る）
+        near_y = min(years)
+        base, label = years[near_y], f"{today.year - near_y}年の同時期"
     else:   # 過去の年のデータが無い: 直近30日（今日の前）の晴れの日と比べる（急な変化だけ）
         prev = sunny_ratios({d: x for d, x in recent.items() if d < today - timedelta(days=PCS_RECENT_DAYS - 1)}, recent)
         if len(prev) < EFF_MIN_SAMPLES:
             return vals, None, (f"比 {now:.2f}" if now else None), info
         base, label = statistics.median(prev), "直近30日"
     if not now:
-        return vals, None, (f"例年 {base:.2f}" if years else None), info
-    shown = f"比 {now:.2f}・例年 {base:.2f}" if years else f"比 {now:.2f}"
+        return vals, None, (f"{label} {base:.2f}" if years else None), info
+    shown = (f"比 {now:.2f}・{'去年' if near_y == 1 else f'{today.year - near_y}年'} {base:.2f}"
+             if years else f"比 {now:.2f}")
     rel = now / base
     if rel > 1 / PCS_DEV_WARN:
         return vals, (f"⚠️ PCS{p2} の発電量が{label}より約 {1 - 1 / rel:.0%} 少ない"
