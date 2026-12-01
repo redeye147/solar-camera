@@ -49,6 +49,7 @@ PCS_DEV_WARN = 0.85                   # PCS1/PCS2 の比が平常の比のこれ
 PCS_PAST_YEARS = 3                    # 例年の比に使う年数
 PCS_SEASON_DAYS = 15                  # 例年の同時期 = その年の今日の前後この日数
 PCS_SEASON_MIN = 3                    # 例年の比に必要な晴れの日の数
+PCS_SUNNY_SHARE = 0.6                 # 晴れの日 = 期間の上位1割の日の発電量のこの割合以上
 PCS_RECENT_DAYS = 14                  # 今の比 = 直近この日数の晴れの日の中央値
 PCS_MIN_KWH = 5                       # 合計発電量がこれ未満の日は PCS を比べない（誤差が大きい）
 EXP_DAYS = 30                         # 見込み発電量の計算に使う日数
@@ -186,10 +187,16 @@ def pcs_rows(per, totals, irr):
     return out
 
 
-def sunny_ratios(rows):
-    """晴れの日（影の影響が出る日）の PCS1÷PCS2。曇りの日は影ができず 1 に近づくので除く。"""
-    return [v1 / v2 for v1, v2, i in rows.values()
-            if i is not None and i >= SUNNY_IRR and v1 + v2 >= PCS_MIN_KWH and min(v1, v2) > 0]
+def sunny_ratios(rows, ref=None):
+    """晴れの日（影の影響が出る日）の PCS1÷PCS2。曇りの日は影ができず 1 に近づくので除く。
+    晴れの日は発電量で決める（日射量は過去と今で値の大きさが違い、比べられないため）:
+    ref（省略時は rows）の上位1割の日の発電量の PCS_SUNNY_SHARE 以上を発電した日。"""
+    totals = sorted(v1 + v2 for v1, v2, _ in (ref or rows).values())
+    if not totals:
+        return []
+    top = totals[min(len(totals) - 1, int(len(totals) * 0.9))]
+    need = max(PCS_MIN_KWH, top * PCS_SUNNY_SHARE)
+    return [v1 / v2 for v1, v2, _ in rows.values() if v1 + v2 >= need and min(v1, v2) > 0]
 
 
 def pcs_check(recent, past, today):
@@ -213,7 +220,7 @@ def pcs_check(recent, past, today):
         if len(r) >= PCS_SEASON_MIN:
             years[y] = statistics.median(r)
     # 今の比: 直近 PCS_RECENT_DAYS 日の晴れの日の中央値（今日が曇りでも判定できる）
-    cur = sunny_ratios({d: x for d, x in recent.items() if (today - d).days < PCS_RECENT_DAYS})
+    cur = sunny_ratios({d: x for d, x in recent.items() if (today - d).days < PCS_RECENT_DAYS}, recent)
     now = statistics.median(cur) if cur else None
     yrs = "・".join(f"{today.year - y}年 {r:.2f}" for y, r in sorted(years.items()))
     info = (f"PCS{p1}÷PCS{p2}（晴れの日）: 直近{PCS_RECENT_DAYS}日 "
@@ -223,7 +230,7 @@ def pcs_check(recent, past, today):
         best_y = min(years, key=lambda y: abs(math.log(years[y])))
         base, label = years[best_y], f"{today.year - best_y}年の同時期"
     else:   # 過去の年のデータが無い: 直近30日（今日の前）の晴れの日と比べる（急な変化だけ）
-        prev = sunny_ratios({d: x for d, x in recent.items() if d < today - timedelta(days=PCS_RECENT_DAYS - 1)})
+        prev = sunny_ratios({d: x for d, x in recent.items() if d < today - timedelta(days=PCS_RECENT_DAYS - 1)}, recent)
         if len(prev) < EFF_MIN_SAMPLES:
             return vals, None, (f"比 {now:.2f}" if now else None), info
         base, label = statistics.median(prev), "直近30日"
