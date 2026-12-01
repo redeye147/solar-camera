@@ -18,15 +18,17 @@
   どれだけ発電するはずかを出す（実績 ÷ 見込み も表示）。
 
 知らせる異常（⚠️）:
-  - PCS1 と PCS2 の発電量の比が、パネル容量の比（PCS_CAPACITY、同容量なら 1:1）から
-    15% 以上ずれた（長く続いている不調も見逃さない）、または直近30日の平常の比から
-    15% 以上ずれた（急な変化）→ 一部停止の可能性
+  - PCS1÷PCS2 の比（直近14日の晴れの日の中央値）が、例年の同時期より 15% 以上悪い
+    → 影・汚れ・一部停止の可能性。2台は同じ容量だが PCS2 側は冬に影がかかり、比は
+    季節で 1.1（初夏）〜2（冬）と変わるため、過去3年それぞれの今日の前後15日（晴れの日）の
+    比のうち 1:1 にいちばん近い年（いちばん良かった年）と比べる。過去の年のデータが
+    無ければ直近30日と比べる。比の値は毎日 PCS の行に表示する
   - 晴れの日（平均日射量 100W/m2 以上）が EFF_STREAK 回続けて、発電効率（kWh÷日射量）が
     直近60日の晴れの日の中央値の 85% 未満（汚れ・影・故障の可能性）
   - みえるーぷの警報（軽故障・重故障、毎晩の「DC入力不足電圧」以外の通知）
   - 撮影の欠け、ネットワークの異常、撮影停止アラート
 """
-import glob, json, os, re, statistics, sys, urllib.parse, urllib.request
+import glob, json, math, os, re, statistics, sys, urllib.parse, urllib.request
 from collections import Counter
 from datetime import date, datetime, timedelta
 import mailer
@@ -43,9 +45,11 @@ EFF_WARN_RATIO = 0.85                 # 平常の発電効率に対してこれ�
 EFF_MIN_SAMPLES = 5                   # 平常値の計算に必要な晴れの日の数
 EFF_STREAK = 3                        # 晴れの日がこの回数続けて低いときだけ警告
 EFF_BASE_DAYS = 30                    # 平常値に使う期間（日）。季節の変化に追従するため短め
-PCS_WARN_RATIO = 0.5                  # 平常の比が無いとき: PCS 間の比がこれ未満で警告
 PCS_DEV_WARN = 0.85                   # PCS1/PCS2 の比が平常の比のこれ未満（または逆数超え）で警告
-PCS_CAPACITY = {"1": 1.0, "2": 1.0}  # PCS ごとのパネル容量の比（同じ容量なので 1:1）
+PCS_PAST_YEARS = 3                    # 例年の比に使う年数
+PCS_SEASON_DAYS = 15                  # 例年の同時期 = その年の今日の前後この日数
+PCS_SEASON_MIN = 3                    # 例年の比に必要な晴れの日の数
+PCS_RECENT_DAYS = 14                  # 今の比 = 直近この日数の晴れの日の中央値
 PCS_MIN_KWH = 5                       # 合計発電量がこれ未満の日は PCS を比べない（誤差が大きい）
 EXP_DAYS = 30                         # 見込み発電量の計算に使う日数
 EXP_MIN_SAMPLES = 10
@@ -162,67 +166,78 @@ def expected_kwh(hist, today, irr):
     return max(a * irr + b, 0.0), r2, len(pts)
 
 
-def pcs_check(per, totals, today):
-    """PCS ごとの発電量 per = {pcs: {date: kWh}} から、今日の値と警告を返す。
-    (今日の {pcs: kWh} か None, 警告文か None)。値が取れない・合計と合わない
-    （PCS 別に取れていない）ときは (None, None)。"""
-    if len(PCS_IDS) != 2:
-        return None, None
-    p1, p2 = PCS_IDS
-
-    def pair(d):
-        v1, v2, tot = per[p1].get(d), per[p2].get(d), totals.get(d)
-        if v1 is None or v2 is None or not tot or abs(v1 + v2 - tot) > tot * 0.1:
-            return None
-        return v1, v2
-
-    now = pair(today)
-    if not now:
-        return None, None
-    vals = dict(zip(PCS_IDS, now))
-    v1, v2 = now
-    if v1 + v2 < PCS_MIN_KWH or min(now) <= 0:
-        if max(now) >= PCS_MIN_KWH / 2 and min(now) <= 0:
-            return vals, f"⚠️ PCS{p1 if v1 <= 0 else p2} の発電量が 0（停止の可能性）"
-        return vals, None
-
-    # 1) パネル容量どおりに発電しているか（不調が30日以上続いていても見逃さない）
-    cap = (v1 / v2) / (PCS_CAPACITY.get(p1, 1.0) / PCS_CAPACITY.get(p2, 1.0))
-    if cap < PCS_DEV_WARN:
-        return vals, (f"⚠️ PCS{p1} の発電量が PCS{p2} より約 {1 - cap:.0%} 少ない"
-                      f"（同じ容量のはず・一部停止の可能性）")
-    if cap > 1 / PCS_DEV_WARN:
-        return vals, (f"⚠️ PCS{p2} の発電量が PCS{p1} より約 {1 - 1 / cap:.0%} 少ない"
-                      f"（同じ容量のはず・一部停止の可能性）")
-
-    # 2) 急な変化（直近30日の平常の比と比べる）
-    base = []
-    for i in range(1, 31):
-        pr = pair(today - timedelta(days=i))
-        if pr and sum(pr) >= PCS_MIN_KWH and min(pr) > 0:
-            base.append(pr[0] / pr[1])
-    if len(base) >= EFF_MIN_SAMPLES:
-        rel = (v1 / v2) / statistics.median(base)
-        if rel < PCS_DEV_WARN:
-            return vals, f"⚠️ PCS{p1} の発電量が平常より約 {1 - rel:.0%} 少ない（一部停止・汚れの可能性）"
-        if rel > 1 / PCS_DEV_WARN:
-            return vals, f"⚠️ PCS{p2} の発電量が平常より約 {1 - 1 / rel:.0%} 少ない（一部停止・汚れの可能性）"
-    elif min(now) / max(now) < PCS_WARN_RATIO:
-        return vals, f"⚠️ PCS の発電量に差（PCS{p1} {v1:.1f} / PCS{p2} {v2:.1f} kWh）一部停止の可能性"
-    return vals, None
+def shift_year(d, years):
+    try:
+        return d.replace(year=d.year + years)
+    except ValueError:                      # 2/29
+        return d.replace(year=d.year + years, day=28)
 
 
-def pcs_ratio_summary(per):
-    """確認用: 直近の PCS1÷PCS2 の比（発電 PCS_MIN_KWH 以上の日）の要約。"""
+def pcs_rows(per, totals, irr):
+    """PCS 別の値を {date: (PCS1, PCS2, 日射量)} にまとめる。合計と合わない日は除く
+    （PCS 別に取れていない）。"""
     p1, p2 = PCS_IDS[:2]
-    rows = sorted((d, per[p1][d], per[p2][d]) for d in per[p1]
-                  if per[p2].get(d) and per[p1][d] is not None and per[p1][d] + per[p2][d] >= PCS_MIN_KWH)
-    if not rows:
-        return "PCS の比: データなし"
-    ratios = [a / b for _, a, b in rows]
-    recent = "・".join(f"{d.month}/{d.day} {a:.1f}/{b:.1f}" for d, a, b in rows[-5:])
-    return (f"PCS{p1}÷PCS{p2} の比: 中央値 {statistics.median(ratios):.2f}（最小 {min(ratios):.2f}・"
-            f"最大 {max(ratios):.2f}・{len(rows)}日）\n  直近: {recent} kWh")
+    out = {}
+    for d, v1 in per.get(p1, {}).items():
+        v2, tot = per.get(p2, {}).get(d), totals.get(d)
+        if v1 is None or v2 is None or not tot or abs(v1 + v2 - tot) > tot * 0.1:
+            continue
+        out[d] = (v1, v2, irr.get(d))
+    return out
+
+
+def sunny_ratios(rows):
+    """晴れの日（影の影響が出る日）の PCS1÷PCS2。曇りの日は影ができず 1 に近づくので除く。"""
+    return [v1 / v2 for v1, v2, i in rows.values()
+            if i is not None and i >= SUNNY_IRR and v1 + v2 >= PCS_MIN_KWH and min(v1, v2) > 0]
+
+
+def pcs_check(recent, past, today):
+    """PCS の比を調べる。
+    recent: 直近30日の {date: (PCS1, PCS2, 日射量)}、past: {何年前: 同じ形（その年の今日の前後 PCS_SEASON_DAYS 日）}
+    返り値: (今日の {pcs: kWh} か None, 警告文か None, 表示用の比の文字列か None, 確認用の文字列)"""
+    if len(PCS_IDS) != 2 or today not in recent:
+        return None, None, None, "PCS の比: 今日の PCS 別データなし"
+    p1, p2 = PCS_IDS
+    v1, v2, _ = recent[today]
+    vals = {p1: v1, p2: v2}
+    if min(v1, v2) <= 0:
+        if max(v1, v2) >= PCS_MIN_KWH / 2:
+            return vals, f"⚠️ PCS{p1 if v1 <= 0 else p2} の発電量が 0（停止の可能性）", None, ""
+        return vals, None, None, ""
+
+    # 例年: 過去の年それぞれの同時期（晴れの日）の比。1:1 にいちばん近い年（いちばん良かった年）
+    years = {}
+    for y, rows in past.items():
+        r = sunny_ratios(rows)
+        if len(r) >= PCS_SEASON_MIN:
+            years[y] = statistics.median(r)
+    # 今の比: 直近 PCS_RECENT_DAYS 日の晴れの日の中央値（今日が曇りでも判定できる）
+    cur = sunny_ratios({d: x for d, x in recent.items() if (today - d).days < PCS_RECENT_DAYS})
+    now = statistics.median(cur) if cur else None
+    yrs = "・".join(f"{today.year - y}年 {r:.2f}" for y, r in sorted(years.items()))
+    info = (f"PCS{p1}÷PCS{p2}（晴れの日）: 直近{PCS_RECENT_DAYS}日 "
+            f"{f'{now:.2f}（{len(cur)}日）' if now else 'なし'} / 例年の同時期: {yrs or 'データなし'}")
+
+    if years:
+        best_y = min(years, key=lambda y: abs(math.log(years[y])))
+        base, label = years[best_y], f"{today.year - best_y}年の同時期"
+    else:   # 過去の年のデータが無い: 直近30日（今日の前）の晴れの日と比べる（急な変化だけ）
+        prev = sunny_ratios({d: x for d, x in recent.items() if d < today - timedelta(days=PCS_RECENT_DAYS - 1)})
+        if len(prev) < EFF_MIN_SAMPLES:
+            return vals, None, (f"比 {now:.2f}" if now else None), info
+        base, label = statistics.median(prev), "直近30日"
+    if not now:
+        return vals, None, (f"例年 {base:.2f}" if years else None), info
+    shown = f"比 {now:.2f}・例年 {base:.2f}" if years else f"比 {now:.2f}"
+    rel = now / base
+    if rel > 1 / PCS_DEV_WARN:
+        return vals, (f"⚠️ PCS{p2} の発電量が{label}より約 {1 - 1 / rel:.0%} 少ない"
+                      f"（比 {now:.2f}・{label} {base:.2f}）影・汚れ・一部停止の可能性"), shown, info
+    if rel < PCS_DEV_WARN:
+        return vals, (f"⚠️ PCS{p1} の発電量が{label}より約 {1 - rel:.0%} 少ない"
+                      f"（比 {now:.2f}・{label} {base:.2f}）影・汚れ・一部停止の可能性"), shown, info
+    return vals, None, shown, info
 
 
 def solar_section(today, warnings, info=None):
@@ -245,22 +260,34 @@ def solar_section(today, warnings, info=None):
     my = sum(r["yen"] or 0 for r in month)
     lines = []
     # PCS ごとの発電量（直近30日分。平常の比と比べるため）
-    pcs_today, pcs_warn = None, None
+    pcs_today, pcs_warn, pcs_shown = None, None, None
     try:
-        per = m.pcs_days(today - timedelta(days=30), today)
-        per = {p: per.get(p, {}) for p in PCS_IDS}
-        pcs_today, pcs_warn = pcs_check(per, {r["date"]: r["kwh"] for r in hist}, today)
+        recent = pcs_rows(m.pcs_days(today - timedelta(days=30), today),
+                          {r["date"]: r["kwh"] for r in hist}, {r["date"]: r["irr"] for r in hist})
+        past = {}
+        for y in range(1, PCS_PAST_YEARS + 1):
+            c = shift_year(today, -y)
+            a, b = c - timedelta(days=PCS_SEASON_DAYS), c + timedelta(days=PCS_SEASON_DAYS)
+            try:
+                tot = m.days(a, b)
+                past[y] = pcs_rows(m.pcs_days(a, b), {r["date"]: r["kwh"] for r in tot},
+                                   {r["date"]: r["irr"] for r in tot})
+            except Exception:
+                pass                         # その年のデータが無い
+        pcs_today, pcs_warn, pcs_shown, pinfo = pcs_check(recent, past, today)
         if info is not None:
-            info["pcs_hist"] = pcs_ratio_summary(per)
-    except Exception:
-        pass  # PCS 個別が取れなくても日報は送る
+            info["pcs_hist"] = pinfo
+    except Exception as e:
+        if info is not None:
+            info["pcs_hist"] = f"PCS の比: 取得できず（{type(e).__name__}）"
     if info is not None:
         info["pcs_compared"] = pcs_today is not None
 
     if t and t["kwh"] is not None:
         lines.append(f"⚡ 発電量 {t['kwh']:.1f} kWh（{yen(t['yen'])}）")
         if pcs_today:
-            lines.append("   " + "・".join(f"PCS{p} {v:.1f}" for p, v in pcs_today.items()) + " kWh")
+            lines.append("   " + "・".join(f"PCS{p} {v:.1f}" for p, v in pcs_today.items()) + " kWh"
+                         + (f"（{pcs_shown}）" if pcs_shown else ""))
         if t["irr"] is not None:
             lines.append(f"   日射量 {t['irr']:.0f} W/m²")
         exp = expected_kwh(hist, today, t["irr"])
