@@ -1,6 +1,6 @@
 #!/bin/bash
 # Raspberry Pi から ConoHa へサーバー側スクリプト（server/）と閲覧サイトの画面
-# （index.html / monthly.html）を配置する。
+# （index.html / monthly.html / power.html）を配置する。
 #   cd ~/solar && server/deploy.sh
 # - 初回のみ、既存の daily_report.py から Gmail 認証情報を取り出して
 #   ~/.solar_mail.conf (chmod 600) を作る（パスワードは表示しない）
@@ -42,7 +42,7 @@ REMOTE
 
 scp "${SSH_OPTS[@]}" server/mailer.py server/check_rpi.py server/daily_report.py \
     server/mieloop.py server/line_daily_report.py server/mieloop_archive.py "$H":
-scp "${SSH_OPTS[@]}" index.html monthly.html "$H:$W/"   # 閲覧サイトの画面
+scp "${SSH_OPTS[@]}" index.html monthly.html power.html "$H:$W/"   # 閲覧サイトの画面
 # LINE 日報と異常ログのメールを毎日 20:05 に送る（20:00 の写真が届いてから）。
 # みえるーぷのデータの保存（20:15）の行も無ければ追加する。
 # LINE 日報の行が無ければ追加し、両方の時刻を 20:05 にそろえる（何度実行しても同じ結果）
@@ -56,5 +56,7 @@ printf '%s\n' "$cur" | grep -v '^$' \
   | sed -E '/daily_report\.py/ s/^[0-9*,\/-]+[[:space:]]+[0-9*,\/-]+[[:space:]]/5 20 /' | crontab -
 crontab -l | grep -E 'daily_report.py|mieloop_archive.py' | sed 's/^/  cron: /'
 CRON
+# 発電量グラフ（power.html）のデータを、保存済みの CSV から作っておく（毎日 20:15 にも更新）
+ssh "${SSH_OPTS[@]}" "$H" 'cd ~ && [ -f archive/mieloop_daily.csv ] && python3 mieloop_archive.py --chart || true'
 echo "配置完了。動作確認:"
 ssh "${SSH_OPTS[@]}" "$H" 'cd ~ && python3 check_rpi.py'

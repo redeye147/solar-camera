@@ -6,17 +6,19 @@
   mieloop_archive.py              直近 RECENT_DAYS 日分を取り直して保存（毎日）
   mieloop_archive.py --backfill   みえるーぷに残っている過去の分を、1年ずつさかのぼって保存
                                   （2年続けてデータが無ければ止める。初回に1回）
+  mieloop_archive.py --chart      保存済みの CSV から、閲覧サイトのグラフ用データだけ作る
 
 保存先: ~/archive/mieloop_daily.csv（日付順・同じ日は新しい値で上書き）
   date, kwh（発電量）, yen（金額換算）, irr（平均日射量 W/m2）, temp（平均気温）,
   pcs1_kwh, pcs2_kwh（PCS ごとの発電量）
 ※ 日射量は 2026-05-04 に日射計を付け直す前は値が小さい（README の保守記録）。
 """
-import csv, os, sys
-from datetime import date, timedelta
+import calendar, csv, json, os, sys
+from datetime import date, datetime, timedelta
 from mieloop import Mieloop
 
 ARCHIVE = os.path.expanduser("~/archive/mieloop_daily.csv")
+MONTHLY_JSON = "/var/www/html/solar/power_monthly.json"   # 閲覧サイトのグラフ（power.html）用
 FIELDS = ["date", "kwh", "yen", "irr", "temp", "pcs1_kwh", "pcs2_kwh"]
 PCS_COLS = {"1": "pcs1_kwh", "2": "pcs2_kwh"}
 RECENT_DAYS = 7          # 毎日取り直す日数（みえるーぷ側の後からの修正も反映する）
@@ -72,7 +74,38 @@ def merge(rows, new):
         rows[k]["date"] = k
 
 
+def write_monthly(rows, path=MONTHLY_JSON):
+    """月ごとの合計を power.html 用の JSON に書き出す。
+    {"updated": ..., "months": {"YYYY-MM": {"kwh", "pcs1", "pcs2", "days", "mdays"}}}
+    days = データのある日数、mdays = その月の日数（途中の月の判定用）。"""
+    months = {}
+    for k, r in rows.items():
+        if not r.get("kwh"):
+            continue
+        mo = months.setdefault(k[:7], {"kwh": 0.0, "pcs1": 0.0, "pcs2": 0.0, "days": 0, "pcs_days": 0})
+        mo["kwh"] += float(r["kwh"])
+        mo["days"] += 1
+        if r.get("pcs1_kwh") and r.get("pcs2_kwh"):
+            mo["pcs1"] += float(r["pcs1_kwh"])
+            mo["pcs2"] += float(r["pcs2_kwh"])
+            mo["pcs_days"] += 1
+    for ym, mo in months.items():
+        y, mth = map(int, ym.split("-"))
+        mo["mdays"] = calendar.monthrange(y, mth)[1]
+        for c in ("kwh", "pcs1", "pcs2"):
+            mo[c] = round(mo[c], 1)
+    data = {"updated": datetime.now().strftime("%Y-%m-%d %H:%M"), "months": dict(sorted(months.items()))}
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
+    os.replace(tmp, path)
+    print(f"グラフ用データ: {path}（{len(months)} か月）")
+
+
 def main():
+    if "--chart" in sys.argv:            # グラフ用データだけ作り直す（みえるーぷには接続しない）
+        write_monthly(load())
+        return
     m = Mieloop()
     rows = load()
     before = len(rows)
@@ -100,6 +133,10 @@ def main():
     have = sorted(k for k, r in rows.items() if r.get("kwh"))
     span = f"{have[0]}〜{have[-1]}" if have else "なし"
     print(f"保存: {ARCHIVE}（{len(rows)} 日・新規 {len(rows) - before} 日・期間 {span}）")
+    try:
+        write_monthly(rows)
+    except Exception as e:               # グラフが作れなくても保存は済んでいる
+        print(f"グラフ用データを作れず（{type(e).__name__}: {e}）")
 
 
 if __name__ == "__main__":
