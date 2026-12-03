@@ -48,6 +48,7 @@
 | `setup_power_timer.sh` | crontab の毎日の再起動を `power_cut_prepare.sh` 方式に切り替える（`--revert` で元に戻す） |
 | `index.html` | カメラ画像閲覧UI（日次・サムネイル・手動撮影） |
 | `monthly.html` | 月次サマリー閲覧UI |
+| `power.html` | 発電量グラフ（月ごとに今年・去年・過去平均を比べる棒グラフ、年ごとの同期間比較、PCS ごと）。データは ConoHa の `power_monthly.json` |
 | `config.py.example` | 設定テンプレート（カメラIP/パスワード等） |
 | `status.sh` | solarcam と ConoHa の状態を一覧表示 |
 | `server/` | ConoHa 側のスクリプト・設定（`deploy.sh` で配置。`capture_trigger.py`・nginx・systemd は現物の写し） |
@@ -147,7 +148,7 @@ Raspberry Pi の crontab：
 | `server/check_rpi.py` | 撮影予定（4〜20時の毎時）に対し画像が2回続けて届かなければ停止アラート、再開で復旧通知 | `0 * * * *` |
 | `server/daily_report.py` | Pi から追記された異常ログ・通信量レポートを毎日メール（異常ログは直近60日・最新20件まで）。送信後は全件を `~/archive/` に追記保存して元ファイルを削除 | `5 20 * * *` |
 | `server/line_daily_report.py` | LINE 用の日報メール（天気・最高/最低気温・降水量〔Open-Meteo、府馬付近の気象データ〕・発電量・PCS ごとの発電量・金額・日射量・日射量からの見込み発電量・今月累計・PCS/回線の状態・12時の写真）。件名「[日報]」を Gmail の GAS が LINE に転送。PCS1÷PCS2 の比（直近14日の晴れの日）が去年の同時期より15%以上悪い〔PCS2 側は冬に影がかかり比が季節で変わるため〕・発電効率の低下（晴れの日が3回続けて直近30日の平常値の85%未満）・みえるーぷの警報・撮影の欠けを ⚠️ で知らせる。見込みは直近30日の「日射量→発電量」の直線近似。`--dry-run` で送らずに表示（見込みの決定係数 R² も表示） | `5 20 * * *` |
-| `server/mieloop_archive.py` | みえるーぷの日別データ（発電量・金額・日射量・気温・PCS ごとの発電量）を `~/archive/mieloop_daily.csv` に保存（みえるーぷの古いデータは消えていくため）。毎日直近7日を取り直す。初回は `--backfill` で残っている過去の分を1年ずつさかのぼって保存 | `15 20 * * *` |
+| `server/mieloop_archive.py` | みえるーぷの日別データ（発電量・金額・日射量・気温・PCS ごとの発電量）を `~/archive/mieloop_daily.csv` に保存（みえるーぷの古いデータは消えていくため）。毎日直近7日を取り直す。初回は `--backfill` で残っている過去の分を1年ずつさかのぼって保存。あわせて発電量グラフ用の `power_monthly.json` を作る（`--chart` でそれだけ作り直す） | `15 20 * * *` |
 | `server/mieloop.py` | みえるーぷ（発電所の監視サービス）にログインし、日別 CSV（発電量・金額・日射量・気温）と警報一覧を取得。ログイン情報は `~/.solar_mieloop.conf`（chmod 600、リポジトリ外） | — |
 | `server/mailer.py` | 共通のメール送信。認証情報は `~/.solar_mail.conf`（chmod 600、リポジトリ外） | — |
 
