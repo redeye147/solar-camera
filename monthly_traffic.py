@@ -61,11 +61,11 @@ def main():
     if current:
         start = period_start(today)
         end = today
-        title = "今期の途中経過"
+        title = "途中経過"
     else:
         end = period_start(today) - timedelta(days=1)  # 直前の期間の最終日
         start = period_start(end)
-        title = "課金期間レポート"
+        title = "確定"
     days_total = (next_period_start(start) - start).days
     days_elapsed = (end - start).days + 1
 
@@ -75,31 +75,15 @@ def main():
     total = rx + tx
     oldest = min(daily) if daily else None
 
-    report = f"""
-【日本通信SIM 通信量レポート（{title}）】
-課金期間：{start:%Y/%m/%d} 〜 {next_period_start(start) - timedelta(days=1):%Y/%m/%d}
-集計範囲：{start:%Y/%m/%d} 〜 {end:%Y/%m/%d}（{days_elapsed}/{days_total}日）
-────────────────────
-受信（RX）：{rx:.1f} MB
-送信（TX）：{tx:.1f} MB
-合計      ：{total:.1f} MB / {LIMIT_MB} MB
-使用率    ：{total / LIMIT_MB * 100:.1f}%
-残り      ：{LIMIT_MB - total:.1f} MB
-"""
+    pct = total / LIMIT_MB * 100
+    mark = "⚠️ 80%超え" if pct > 80 else "注意 50%超え" if pct > 50 else "✅"
+    report = (f"【SIM 通信量】{start:%m/%d}〜{end:%m/%d}（{days_elapsed}/{days_total}日・{title}）\n"
+              f"{total:.0f}MB / {LIMIT_MB}MB（{pct:.0f}%）{mark}"
+              f" 受信 {rx:.0f}・送信 {tx:.0f}MB\n")
     if current and days_elapsed < days_total:
-        projected = total / days_elapsed * days_total
-        report += f"期間末の見込み：{projected:.0f} MB（今のペースの場合）\n"
-    report += "────────────────────\n"
-
-    if total > LIMIT_MB * 0.8:
-        report += "警告：使用量が80%を超えています\n"
-    elif total > LIMIT_MB * 0.5:
-        report += "注意：使用量が50%を超えています\n"
-    else:
-        report += "使用量は正常範囲内です\n"
+        report += f"期間末の見込み {total / days_elapsed * days_total:.0f}MB\n"
     if oldest and oldest > start:
-        report += f"※ vnstat の記録は {oldest:%Y/%m/%d} 以降のみ（それ以前は含まない）\n"
-    report += f"\n報告日時：{datetime.now():%Y/%m/%d %H:%M}\n"
+        report += f"※ 記録は {oldest:%m/%d} 以降のみ\n"
     print(report)
 
     if current:
