@@ -20,6 +20,8 @@ SITE = "https://solar.redeye-lab.com"
 MAIL_MAX_LINES = 20
 MAIL_MAX_DAYS = 60
 TS_RE = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})")
+# 自動更新のお知らせは「旧 → 新」のコミット番号だけにする（後ろの説明文は省く）
+UPDATE_RE = re.compile(r"(自動更新しました: \w+ → \w+).*")
 
 
 def read(path):
@@ -27,6 +29,16 @@ def read(path):
         return ""
     with open(path, encoding="utf-8") as f:
         return f.read().strip()
+
+
+def compact(line):
+    """メール用に短くする: 日時は「月/日 時:分」、自動更新は番号だけ。"""
+    line = UPDATE_RE.sub(r"\1", line)
+    m = TS_RE.match(line)
+    if m:
+        t = datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S")
+        line = f"{t:%m/%d %H:%M}" + line[m.end():]
+    return line
 
 
 def summarize_alerts(text, now):
@@ -47,10 +59,10 @@ def summarize_alerts(text, now):
         notes.append(f"ほか {hidden} 件は省略（最新 {MAIL_MAX_LINES} 件のみ表示）")
     if old:
         notes.append(f"{MAIL_MAX_DAYS} 日より前の {old} 件は省略")
-    body = "\n".join(shown)
+    body = "\n".join(compact(l) for l in shown)
     if notes:
         body += "\n※ " + " / ".join(notes) + "。全件はサーバーの ~/archive/network_alert.log に保存"
-    return f"【ネットワーク異常ログ】全 {len(lines)} 件\n{body}\n"
+    return f"【異常ログ】{len(lines)} 件\n{body}\n"
 
 
 def archive(path, name, now):
@@ -71,12 +83,12 @@ def main(now=None):
         print("送信なし")
         return
 
-    body = f"太陽光発電所 監視システム レポート\n日付：{today}\n\n"
+    body = ""                            # 日付は件名にあるので本文は中身だけ（空白行なし）
     if alert:
         body += summarize_alerts(alert, now)
     if traffic:
-        body += f"\n{traffic}\n"
-    body += f"---\n{SITE}"
+        body += f"{traffic}\n"
+    body += SITE
     # 自動更新の成功のお知らせだけなら異常扱いしない
     problem = any(l.strip() and "自動更新しました" not in l for l in alert.splitlines())
     subject = (f"[要確認] 監視カメラ 異常あり {today}" if problem

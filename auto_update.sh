@@ -147,11 +147,11 @@ if [ -n "$problem" ]; then
 fi
 
 # 7. ConoHa 側のファイルが変わっていれば配置
-if echo "$CHANGED" | grep -qE '^(server/|index\.html|monthly\.html)'; then
+if echo "$CHANGED" | grep -qE '^(server/|index\.html|monthly\.html|power\.html)'; then
   if server/deploy.sh >/dev/null 2>&1; then
     log "ConoHa へ配置しました"
   else
     notify "自動更新: ConoHa への配置に失敗（Pi は更新済み。server/deploy.sh を手動で確認してください）"
   fi
 fi
-notify "自動更新しました: $(git log -1 --format=%h "$OLD") → $(git log -1 --format='%h %s' "$NEW")"
+notify "自動更新しました: $(git log -1 --format=%h "$OLD") → $(git log -1 --format=%h "$NEW")"
