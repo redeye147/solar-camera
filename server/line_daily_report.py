@@ -100,7 +100,7 @@ def fetch_weather(today):
 
 
 def weather_line(w):
-    """天気の行（例: ☀ 晴れ　最高 14℃・最低 2℃・降水 0mm）。"""
+    """天気の行（例: ☀ 晴れ 14℃/2℃・降水 0mm）。"""
     name, icon = wmo(w["code"])
     if not name:
         return None
@@ -110,9 +110,9 @@ def weather_line(w):
         name += "（一時雪）" if snow else "（一時雨）"
     parts = []
     if w["tmax"] is not None and w["tmin"] is not None:
-        parts.append(f"最高 {w['tmax']:.0f}℃・最低 {w['tmin']:.0f}℃")
+        parts.append(f"{w['tmax']:.0f}℃/{w['tmin']:.0f}℃")   # 最高/最低
     parts.append(f"降水 {rain:.0f}mm")
-    return f"{icon} {name}　" + "・".join(parts)
+    return f"{icon} {name} " + "・".join(parts)
 
 
 def efficiency_streak(hist, today):
@@ -242,11 +242,11 @@ def pcs_check(recent, past, today):
              if years else f"比 {now:.2f}")
     rel = now / base
     if rel > 1 / PCS_DEV_WARN:
-        return vals, (f"⚠️ PCS{p2} の発電量が{label}より約 {1 - 1 / rel:.0%} 少ない"
-                      f"（比 {now:.2f}・{label} {base:.2f}）影・汚れ・一部停止の可能性"), shown, info
+        return vals, (f"⚠️ PCS{p2} が{label}より約 {1 - 1 / rel:.0%} 少ない"
+                      "（影・汚れ・一部停止?）"), shown, info
     if rel < PCS_DEV_WARN:
-        return vals, (f"⚠️ PCS{p1} の発電量が{label}より約 {1 - rel:.0%} 少ない"
-                      f"（比 {now:.2f}・{label} {base:.2f}）影・汚れ・一部停止の可能性"), shown, info
+        return vals, (f"⚠️ PCS{p1} が{label}より約 {1 - rel:.0%} 少ない"
+                      "（影・汚れ・一部停止?）"), shown, info
     return vals, None, shown, info
 
 
@@ -261,7 +261,7 @@ def solar_section(today, warnings, info=None):
     except Exception as e:
         code = getattr(e, "code", "")
         warnings.append(f"⚠️ みえるーぷから発電量を取得できません（{step}: {type(e).__name__} {code}）".replace(" ）", "）"))
-        return ["⚡ 発電量 取得できませんでした"], False
+        return ["⚡ 発電量を取得できませんでした"], False
 
     by_date = {r["date"]: r for r in hist}
     t = by_date.get(today)
@@ -293,21 +293,22 @@ def solar_section(today, warnings, info=None):
     if info is not None:
         info["pcs_compared"] = pcs_today is not None
 
+    # 1行目: 今日の発電量・金額・日射量からの見込みに対する実績
     if t and t["kwh"] is not None:
-        lines.append(f"⚡ 発電量 {t['kwh']:.1f} kWh（{yen(t['yen'])}）")
-        if pcs_today:
-            lines.append("   " + "・".join(f"PCS{p} {v:.1f}" for p, v in pcs_today.items()) + " kWh"
-                         + (f"（{pcs_shown}）" if pcs_shown else ""))
-        if t["irr"] is not None:
-            lines.append(f"   日射量 {t['irr']:.0f} W/m²")
+        head = f"⚡ {t['kwh']:.1f}kWh（{yen(t['yen'])}）"
         exp = expected_kwh(hist, today, t["irr"])
         if exp and exp[0] > 0:
-            lines.append(f"   日射量からの見込み {exp[0]:.1f} kWh（実績 {t['kwh'] / exp[0]:.0%}）")
+            head += f" 見込み {exp[0]:.0f}kWh の {t['kwh'] / exp[0]:.0%}"
             if info is not None:
-                info["fit"] = f"見込みの計算: 直近{EXP_DAYS}日のうち {exp[2]} 日・決定係数 R²={exp[1]:.2f}"
+                info["fit"] = (f"見込みの計算: 日射量 {t['irr']:.0f}W/m²・直近{EXP_DAYS}日のうち"
+                               f" {exp[2]} 日・決定係数 R²={exp[1]:.2f}")
+        lines.append(head)
+        if pcs_today:
+            lines.append(" " + "・".join(f"PCS{p} {v:.1f}" for p, v in pcs_today.items())
+                         + (f"（{pcs_shown}）" if pcs_shown else ""))
     else:
-        lines.append("⚡ 発電量 今日のデータがまだありません")
-    lines.append(f"📅 今月 {mk:,.0f} kWh（{yen(my)}）")
+        lines.append("⚡ 今日の発電量はまだありません")
+    lines.append(f"📅 今月 {mk:,.0f}kWh（{yen(my)}）")
 
     # 発電効率の低下（晴れの日が EFF_STREAK 回続けて平常の 85% 未満のときだけ警告）
     ratios = efficiency_streak(hist, today)
@@ -364,10 +365,9 @@ def system_section(today, warnings, pcs_known=True, pcs_compared=True):
 
     pcs_ok = not any("PCS" in w for w in warnings)
     net_ok = not net
-    pcs_txt = ("不明" if not pcs_known else "要確認 ⚠️" if not pcs_ok
-               else "正常 ✅" if pcs_compared else "警報なし ✅（発電量の比較なし）")
-    return [f"   PCS {len(PCS_IDS)}台 {pcs_txt}"
-            f"　回線 {'異常なし ✅' if net_ok else '要確認 ⚠️'}"], sorted(names)
+    pcs_txt = ("❓" if not pcs_known else "⚠️" if not pcs_ok
+               else "✅" if pcs_compared else "✅（比較なし）")
+    return [f"🔧 PCS {pcs_txt}・回線 {'✅' if net_ok else '⚠️'}"], sorted(names)
 
 
 def photo_url(names):
@@ -388,14 +388,14 @@ def build(today, info=None):
     if wl:
         lines.insert(0, wl)
     sys_lines, names = system_section(today, warnings, pcs_known, info.get("pcs_compared", False))
-    body = "\n".join(lines) + "\n🔧 システム\n" + "\n".join(sys_lines)
+    body = "\n".join(lines + sys_lines)
     if warnings:
         body += "\n" + "\n".join(warnings)
     url = photo_url(names)
     if url:
         body += f"\nPHOTO: {url}"
     tag = "[日報][要確認]" if warnings else "[日報]"
-    subject = f"{tag} 太陽光発電所 {today.month}/{today.day}({WEEKDAY[today.weekday()]})"
+    subject = f"{tag} 太陽光発電所"   # 日付は入れない（LINE 側で日付が重複するため）
     return subject, body
 
 
