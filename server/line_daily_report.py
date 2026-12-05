@@ -365,9 +365,13 @@ def system_section(today, warnings, pcs_known=True, pcs_compared=True):
 
     pcs_ok = not any("PCS" in w for w in warnings)
     net_ok = not net
-    pcs_txt = ("❓" if not pcs_known else "⚠️" if not pcs_ok
-               else "✅" if pcs_compared else "✅（比較なし）")
-    return [f"🔧 PCS {pcs_txt}・回線 {'✅' if net_ok else '⚠️'}"], sorted(names)
+    # 正常なものだけ ✅ で並べる。異常なものは下の ⚠️ の行に出るので、ここには書かない
+    ok = []
+    if pcs_known and pcs_ok:
+        ok.append("PCS ✅" if pcs_compared else "PCS ✅（比較なし）")
+    if net_ok:
+        ok.append("回線 ✅")
+    return ([f"🔧 {'・'.join(ok)}"] if ok else []), sorted(names)
 
 
 def photo_url(names):
