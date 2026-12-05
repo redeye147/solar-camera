@@ -83,8 +83,8 @@ const pct=(a,b)=>(a==null||!b)?null:(a/b-1)*100;
 const pctTxt=p=>p==null?'':(p>=0?'+':'−')+Math.abs(Math.round(p))+'%';
 let M={}, YEARS=[], updated='';
 
-// 月のデータがそろっているか（1日の欠けまでは許す）
-const full=m=>m&&m.days>=m.mdays-1;
+// 月のデータがそろっているか（3日の欠けまでは許す。みえるーぷは毎年12月末の数日が欠けている）
+const full=m=>m&&m.days>=m.mdays-3;
 const get=(y,mo)=>M[`${y}-${String(mo).padStart(2,'0')}`];
 
 function el(tag,attrs,parent){const e=document.createElementNS(SVGNS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);if(parent)parent.appendChild(e);return e;}
