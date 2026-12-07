@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""LINE 用の月報メール（ConoHa の cron: 毎月1日 8:05「5 8 1 * *」）。
+"""LINE 用の月報メール（ConoHa の cron: 毎月1日 20:05「5 20 1 * *」）。
 
 前の月の 発電量・金額・過去3年の同じ月との比較・PCS ごとの発電量・天気（日射量）・
 エラーの種類と回数・その月の考察 を、件名「[日報] 太陽光発電所 …月の月報」で送る
@@ -36,6 +36,7 @@ WEATHER_URL = "https://historical-forecast-api.open-meteo.com/v1/forecast"   # 2
 RAIN_DAY_MM = 1.0
 ROUTINE_ALERT_CODES = {"0064"}          # 毎晩の DC入力不足電圧（日没）は数えない
 NEAR = 5                                # 考察で「ほぼ同じ」とみなす差（%）
+ERR_SHOW = 3                            # エラーは多い順にこの種類まで表示（残りはまとめて件数だけ）
 
 # 回線・自動更新の記録の分類（上から順に当てはめる。None は数えない＝復旧や正常のお知らせ）
 ALERT_KINDS = [
@@ -306,7 +307,9 @@ def build(y, m, today=None, info=None):
 
     errs, ml_ok = errors(y, m, today)
     if errs:
-        lines.append("🔧 " + "・".join(f"{k} {n}回" for k, n in errs))
+        shown, rest = errs[:ERR_SHOW], errs[ERR_SHOW:]
+        lines.append("🔧 " + "・".join(f"{k} {n}回" for k, n in shown)
+                     + (f"・ほか {len(rest)}種 {sum(n for _, n in rest)}回" if rest else ""))
     else:
         lines.append("🔧 エラーなし" + ("" if ml_ok else "（みえるーぷの警報は確認できず）"))
 
