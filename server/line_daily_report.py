@@ -2,7 +2,8 @@
 """LINE 用の日報メール（ConoHa の cron: 5 20 * * *）。
 
 件名「[日報] 太陽光発電所 …」のメールを自分宛てに送ると、Gmail の GAS が
-本文を LINE に送り、本文の「PHOTO: URL」行を写真として送る。
+本文を LINE に送る。写真はプレビューせず、リンク（photo.html）だけを載せる
+（GAS は「PHOTO: URL」の行を写真として送るため、その形にはしない）。
 
   line_daily_report.py            日報を送る
   line_daily_report.py --dry-run  送らずに本文を表示する（確認用）
@@ -377,7 +378,11 @@ def system_section(today, warnings, pcs_known=True, pcs_compared=True):
 def photo_url(names):
     noon = [n for n in names if n[9:13] == "1200"]
     pick = noon[0] if noon else (names[-1] if names else None)
-    return f"{SITE}/images/{pick}" if pick else None
+    if not pick:
+        return None
+    # 画像そのものの URL だと LINE が写真を大きくプレビューするので、写真を開くだけの
+    # ページ（photo.html）へのリンクにする。押すとその写真が開く
+    return f"{SITE}/photo.html?f={pick}"
 
 
 def build(today, info=None):
@@ -389,15 +394,17 @@ def build(today, info=None):
     except Exception as e:
         wl = None
         info["weather"] = f"天気: 取得できず（{type(e).__name__}）"
-    if wl:
-        lines.insert(0, wl)
+    if wl:   # 発電量の行のあと（今月の行の前）に置く
+        at = next((i for i, l in enumerate(lines) if l.startswith("📅")), len(lines))
+        lines.insert(at, wl)
     sys_lines, names = system_section(today, warnings, pcs_known, info.get("pcs_compared", False))
     body = "\n".join(lines + sys_lines)
     if warnings:
         body += "\n" + "\n".join(warnings)
     url = photo_url(names)
-    if url:
-        body += f"\nPHOTO: {url}"
+    if url:   # 「PHOTO:」で始めると GAS が写真として送るので、ふつうのリンクの行にする
+        label = "12時の写真" if "_1200" in url else "写真"
+        body += f"\n📷 {label} {url}"
     tag = "[日報][要確認]" if warnings else "[日報]"
     subject = f"{tag} 太陽光発電所"   # 日付は入れない（LINE 側で日付が重複するため）
     return subject, body
