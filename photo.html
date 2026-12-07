@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>監視カメラの写真</title>
+<style>
+body{background:#111;color:#eee;font-family:sans-serif;margin:0;padding:12px;text-align:center;}
+h1{font-size:15px;color:#aaa;margin:4px 0 10px;font-weight:normal;}
+img{max-width:100%;height:auto;display:block;margin:0 auto;border-radius:4px;}
+a{color:#7af;font-size:13px;text-decoration:none;display:inline-block;margin-top:12px;}
+</style>
+</head>
+<body>
+<h1 id="t">写真</h1>
+<img id="p" alt="監視カメラの写真">
+<a href="/">カメラのページへ →</a>
+<script>
+// LINE の日報のリンクから開く写真のページ（例: photo.html?f=20261204_1200.jpg）
+const f=new URLSearchParams(location.search).get('f')||'';
+if(/^\d{8}_\d{4}\.jpg$/.test(f)){
+  document.getElementById('p').src='images/'+f;
+  document.getElementById('t').textContent=
+    `${+f.slice(4,6)}/${+f.slice(6,8)} ${f.slice(9,11)}:${f.slice(11,13)} の写真`;
+}else{
+  document.getElementById('t').textContent='写真が指定されていません';
+  document.getElementById('p').remove();
+}
+</script>
+</body>
+</html>
