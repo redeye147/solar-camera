@@ -28,7 +28,7 @@ PY
 fi
 test -f .solar_mail.conf || { echo "~/.solar_mail.conf がありません（server/mail.conf.example 参照）"; exit 1; }
 b=backup_$(date +%Y%m%d_%H%M%S); mkdir -p "$b"
-for f in mailer.py check_rpi.py daily_report.py mieloop.py line_daily_report.py line_monthly_report.py; do
+for f in mailer.py check_rpi.py daily_report.py mieloop.py line_daily_report.py line_monthly_report.py line_api.py; do
   if [ -e "$f" ]; then cp -p "$f" "$b/"; rm -f "$f"; fi
 done
 echo "既存スクリプトの退避先: ~/$b"
@@ -42,7 +42,7 @@ REMOTE
 
 scp "${SSH_OPTS[@]}" server/mailer.py server/check_rpi.py server/daily_report.py \
     server/mieloop.py server/line_daily_report.py server/mieloop_archive.py \
-    server/line_monthly_report.py "$H":
+    server/line_monthly_report.py server/line_api.py "$H":
 scp "${SSH_OPTS[@]}" index.html monthly.html power.html photo.html "$H:$W/"   # 閲覧サイトの画面
 # LINE 日報と異常ログのメールを毎日 20:05 に送る（20:00 の写真が届いてから）。
 # みえるーぷのデータの保存（20:15）と月報（毎月1日 20:05）の行も無ければ追加する。

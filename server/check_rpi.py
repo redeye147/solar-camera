@@ -11,7 +11,7 @@
 """
 import glob, json, os, re, sys
 from datetime import datetime, timedelta
-import mailer
+import line_api, mailer
 
 IMAGE_DIR = "/var/www/html/solar/images"
 STATE = os.path.expanduser("~/check_rpi_state.json")
@@ -77,6 +77,9 @@ def main(now=None):
                 f"  1. ssh pi@solarcam（Tailscale）で接続し tail ~/solar/capture.log を確認\n"
                 f"  2. 接続できない場合は現地で電源を確認\n\n"
                 f"カメラページ：{SITE}")
+        if line_api.configured():
+            line_api.send(f"[緊急] 監視カメラ停止の可能性 {now:%m/%d %H:%M}\n"
+                          f"最新画像 {name or 'なし'}・未着 {missed} 回\n{SITE}")
         if mailer.send(f"[緊急] 監視カメラ停止の可能性 {now:%Y/%m/%d %H:%M}", body):
             state.update(alerted=True, alerted_at=f"{now:%Y-%m-%d %H:%M}")
             log("停止アラート送信")
@@ -86,6 +89,8 @@ def main(now=None):
                 f"最新画像：{name}\n"
                 f"停止アラート：{state.get('alerted_at', '-')}\n\n"
                 f"カメラページ：{SITE}")
+        if line_api.configured():
+            line_api.send(f"[復旧] 監視カメラ撮影再開 {now:%m/%d %H:%M}\n最新画像 {name}\n{SITE}")
         if mailer.send(f"[復旧] 監視カメラ撮影再開 {now:%Y/%m/%d %H:%M}", body):
             state = {}
             log("復旧通知送信")

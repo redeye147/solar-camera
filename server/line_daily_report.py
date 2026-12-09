@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """LINE 用の日報メール（ConoHa の cron: 5 20 * * *）。
 
-件名「[日報] 太陽光発電所 …」のメールを自分宛てに送ると、Gmail の GAS が
-本文を LINE に送る。写真はプレビューせず、リンク（photo.html）だけを載せる
+~/.solar_line.conf があれば ConoHa から LINE へ直接送る（line_api.py）。無ければ
+件名「[日報] 太陽光発電所 …」のメールを自分宛てに送り、Gmail の GAS が LINE に転送する。写真はプレビューせず、リンク（photo.html）だけを載せる
 （GAS は「PHOTO: URL」の行を写真として送るため、その形にはしない）。
 
   line_daily_report.py            日報を送る
@@ -32,7 +32,7 @@
 import glob, json, os, re, statistics, sys, urllib.parse, urllib.request
 from collections import Counter
 from datetime import date, datetime, timedelta
-import mailer
+import line_api
 
 SITE = "https://solar.redeye-lab.com"
 IMAGE_DIR = "/var/www/html/solar/images"
@@ -423,7 +423,8 @@ def main():
         if "pcs_hist" in info:
             print(info["pcs_hist"])
         return
-    print("送信成功" if mailer.send(subject, body) else "送信失敗")
+    # ConoHa から LINE へ直接（~/.solar_line.conf があるとき）。無ければメールで送り GAS が転送する
+    print("送信成功" if line_api.notify(subject, body) else "送信失敗")
 
 
 if __name__ == "__main__":

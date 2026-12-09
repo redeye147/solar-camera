@@ -11,7 +11,7 @@ Raspberry Pi から追記されたネットワーク異常ログ (network_alert.
 """
 import os, re
 from datetime import datetime, timedelta
-import mailer
+import line_api, mailer
 
 ALERT_FILE = "/var/www/html/solar/network_alert.txt"
 TRAFFIC_FILE = "/var/www/html/solar/traffic_report.txt"
@@ -94,6 +94,8 @@ def main(now=None):
     subject = (f"[要確認] 監視カメラ 異常あり {today}" if problem
                else f"[監視カメラ] レポート {today}")
 
+    if line_api.configured():            # LINE へも直接送る（メールは記録として残す）
+        line_api.send(f"{subject}\n{body}")
     if mailer.send(subject, body):
         print("メール送信成功")
         if alert:
