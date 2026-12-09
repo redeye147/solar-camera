@@ -3,7 +3,7 @@
 
 前の月の 発電量・金額・過去3年の同じ月との比較・PCS ごとの発電量・天気（日射量）・
 エラーの種類と回数・その月の考察 を、件名「[日報] 太陽光発電所 …月の月報」で送る
-（日報と同じく Gmail の GAS が LINE へ転送する）。
+（日報と同じく、~/.solar_line.conf があれば ConoHa から LINE へ直接、無ければメール → GAS）。
 
   line_monthly_report.py                    前の月の月報を送る
   line_monthly_report.py --dry-run          送らずに表示する
@@ -21,7 +21,7 @@
 import calendar, csv, glob, json, os, re, statistics, sys, urllib.parse, urllib.request
 from collections import Counter
 from datetime import date, datetime, timedelta
-import mailer
+import line_api
 
 SITE = "https://solar.redeye-lab.com"
 ARCHIVE = os.path.expanduser("~/archive/mieloop_daily.csv")
@@ -337,7 +337,7 @@ def main():
             for v in info.values():
                 print(v)
         return
-    print("送信成功" if mailer.send(subject, body) else "送信失敗")
+    print("送信成功" if line_api.notify(subject, body) else "送信失敗")
 
 
 if __name__ == "__main__":
