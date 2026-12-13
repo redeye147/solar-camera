@@ -2,7 +2,7 @@
 """LINE 用の月報メール（ConoHa の cron: 毎月1日 20:05「5 20 1 * *」）。
 
 前の月の 発電量・金額・過去3年の同じ月との比較・PCS ごとの発電量・天気（日射量）・
-エラーの種類と回数・その月の考察 を、件名「[日報] 太陽光発電所 …月の月報」で送る
+エラーの種類と回数・その月の考察 を、件名「[日報] 府馬_太陽光発電所 …月の月報」で送る
 （日報と同じく、~/.solar_line.conf があれば ConoHa から LINE へ直接、無ければメール → GAS）。
 
   line_monthly_report.py                    前の月の月報を送る
@@ -279,7 +279,7 @@ def build(y, m, today=None, info=None):
     rows = load_rows()
     cur = month_total(rows, y, m)
     if not cur:
-        return f"[日報] 太陽光発電所 {m}月の月報", f"{m}月の発電量のデータがありません"
+        return f"[日報] 府馬_太陽光発電所 {m}月の月報", f"{m}月の発電量のデータがありません"
     past = {y - k: month_total(rows, y - k, m) for k in range(1, PAST_YEARS + 1)}
     past_ok = {py: t for py, t in past.items() if full(t)}
     avg = statistics.mean(t["kwh"] for t in past_ok.values()) if past_ok else None
@@ -322,7 +322,7 @@ def build(y, m, today=None, info=None):
         lines.append("💬 " + t[0])
         lines += [" " + x for x in t[1:]]
     lines.append(f"📊 グラフ {SITE}/power.html")
-    return f"[日報] 太陽光発電所 {m}月の月報", "\n".join(lines)
+    return f"[日報] 府馬_太陽光発電所 {m}月の月報", "\n".join(lines)
 
 
 def main():
