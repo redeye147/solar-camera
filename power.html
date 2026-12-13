@@ -66,9 +66,9 @@ th:first-child,td:first-child{text-align:left;}
   </div>
 
   <div class="card">
-    <h2>PCS ごとの発電量</h2>
-    <p class="sub">PCS1 と PCS2 のパネルは同じ枚数・容量。差が大きいほど、PCS2 側に影や不具合がある。</p>
-    <div class="legend"><span style="--c:var(--pcs1)">PCS1</span><span style="--c:var(--pcs2)">PCS2</span></div>
+    <h2>PCS2 の発電量（PCS1 を 100% として）</h2>
+    <p class="sub">PCS1 と PCS2 のパネルは同じ枚数・容量。100% より低いほど、PCS2 側に影や不具合がある。線より棒が低ければ、例年より悪い。</p>
+    <div class="legend" id="lg3"></div>
     <div class="chart" id="c3"></div>
   </div>
 
@@ -108,10 +108,10 @@ function bars(box,cats,series,opt={}){
   const top=Math.max(1,...[...series,...lines].flatMap(s=>s.values.filter(v=>v!=null)));
   const step=niceStep(top), nt=Math.ceil(top*1.08/step), max=step*nt;   // 上に数字のぶんの余白
   const ys=v=>T+(H-T-B)*(1-v/max);
-  const u=el('text',{x:4,y:T-6},svg);u.textContent='kWh';
+  const u=el('text',{x:4,y:T-6},svg);u.textContent=opt.unit||'kWh';
   for(let i=0;i<=nt;i++){const v=step*i,y=ys(v);
     el('line',{x1:L,x2:W-R,y1:y,y2:y,stroke:css(i?'--grid':'--line'),'stroke-width':1},svg);
-    const t=el('text',{x:L-6,y:y+4,'text-anchor':'end'},svg);t.textContent=v>=1000?(v/1000).toLocaleString('ja-JP')+'k':v;}
+    const t=el('text',{x:L-6,y:y+4,'text-anchor':'end'},svg);t.textContent=v>=1000?(v/1000).toLocaleString('ja-JP')+'k':v+(opt.unit==='%'?'%':'');}
   const gw=(W-L-R)/cats.length, n=series.length, gap=2;
   const bw=Math.max(2,Math.min(opt.maxBar||28,(gw*(n>1?0.78:0.55)-gap*(n-1))/n));
   const gx=i=>L+gw*i+(gw-(bw*n+gap*(n-1)))/2;
@@ -198,11 +198,23 @@ function render(){
   // PCS ごと
   const p1=months.map(mo=>{const m=get(Y,mo);return m&&m.pcs_days?m.pcs1:null;});
   const p2=months.map(mo=>{const m=get(Y,mo);return m&&m.pcs_days?m.pcs2:null;});
+  // PCS2 ÷ PCS1（%）。今年は途中の月も出す（薄い棒）。去年・過去平均はそろった月だけ
+  const ratio=(y,mo,needFull)=>{const m=get(y,mo);
+    return m&&m.pcs_days&&m.pcs1&&(!needFull||m.pcs_days>=m.mdays-3)?m.pcs2/m.pcs1*100:null;};
+  const rCur=months.map(mo=>ratio(Y,mo,false));
+  const rLast=months.map(mo=>ratio(Y-1,mo,true));
+  const rAvg=months.map(mo=>{const v=past.map(y=>ratio(y,mo,true)).filter(x=>x!=null);
+    return v.length?{v:v.reduce((a,b)=>a+b)/v.length,n:v.length}:null;});
+  document.getElementById('lg3').innerHTML=
+    `<span style="--c:${cThis}">${Y}年</span><span class="ln" style="--c:${cLast}">${Y-1}年</span><span class="ln" style="--c:${cAvg}">${pastName}</span>`;
   bars(document.getElementById('c3'),months.map(m=>m+'月'),[
-    {name:'PCS1',color:css('--pcs1'),values:p1},
-    {name:'PCS2',color:css('--pcs2'),values:p2,label:p1.map((v,i)=>v&&p2[i]!=null?pctTxt(pct(p2[i],v)):'')},
-  ],{h:220,tip:i=>`<b>${Y}年${i+1}月</b><br>${dot(css('--pcs1'))}PCS1: ${fmt(p1[i])} kWh<br>${dot(css('--pcs2'))}PCS2: ${fmt(p2[i])} kWh`
-      +(p1[i]&&p2[i]!=null?`<br>PCS2 は PCS1 より ${pctTxt(pct(p2[i],p1[i]))}`:'')});
+    {name:`${Y}年`,color:cThis,values:rCur,faded:curFull.map(f=>!f),
+     label:rCur.map(v=>v==null?'':Math.round(v)+'%')},
+  ],{h:240,maxBar:40,unit:'%',lines:[{color:cAvg,values:rAvg.map(a=>a&&a.v)},{color:cLast,values:rLast}],
+     tip:i=>`<b>${i+1}月 PCS2 ÷ PCS1</b><br>${dot(cThis)}${Y}年: ${rCur[i]==null?'—':Math.round(rCur[i])+'%'}`
+      +(p1[i]!=null?`（PCS1 ${fmt(p1[i])}・PCS2 ${fmt(p2[i])} kWh）`:'')
+      +`<br>${dot(cLast)}${Y-1}年: ${rLast[i]==null?'—':Math.round(rLast[i])+'%'}`
+      +`<br>${dot(cAvg)}過去平均: ${rAvg[i]?Math.round(rAvg[i].v)+`%（${rAvg[i].n}年分）`:'—'}`});
 
   // まとめの数字
   const sumY=span.length?tot(Y):null;
