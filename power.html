@@ -8,7 +8,7 @@
 :root{
   --bg:#111; --card:#1a1a1a; --line:#333; --grid:#2a2a2a;
   --text:#eee; --text2:#9c9c9c; --text3:#666;
-  --past:#6b6b6b; --last:#338ced; --this:#e76624;
+  --past:#6b6b6b; --avgline:#b4b4b4; --last:#338ced; --this:#e76624;
   --pcs1:#338ced; --pcs2:#e76624;
 }
 body{background:var(--bg);color:var(--text);font-family:sans-serif;margin:0;padding:16px;}
@@ -27,6 +27,7 @@ select{background:#222;color:var(--text);border:1px solid #444;border-radius:6px
 .tile .d{font-size:12px;color:var(--text2);margin-top:2px;}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--text2);margin:4px 0 6px;}
 .legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px;background:var(--c);}
+.legend span.ln::before{width:16px;height:3px;border-radius:2px;vertical-align:3px;}
 .chart{position:relative;width:100%;}
 .chart svg{display:block;}
 .chart text{fill:var(--text2);font-size:11px;}
@@ -95,13 +96,15 @@ function barPath(x,y,w,h){const r=Math.min(4,w/2,h);return `M${x},${y+h}V${y+r}Q
 // きりのよい目盛り幅（1・2・5 の倍数）で、4〜5 本になるようにする
 function niceStep(v){if(v<=0)return 1;const p=Math.pow(10,Math.floor(Math.log10(v/4)));for(const m of[1,2,5,10])if(m*p*5>=v)return m*p;return 10*p;}
 
-/* 棒グラフ（複数系列を横に並べる）
-   cats: 横軸の名前, series: [{name, color, values[], faded[]?, label[]?}] */
+/* 棒グラフ（複数系列を横に並べる）＋折れ線（なめらかな線）
+   cats: 横軸の名前, series: [{name, color, values[], faded[]?, label[]?}]
+   opt.lines: [{color, values[]}]（棒と同じ目盛り。値の無い月で線を切る） */
 function bars(box,cats,series,opt={}){
   box.innerHTML='';
   const W=box.clientWidth||600, H=opt.h||240, L=44, R=6, T=opt.top||24, B=22;
   const svg=el('svg',{width:W,height:H},box);
-  const top=Math.max(1,...series.flatMap(s=>s.values.filter(v=>v!=null)));
+  const lines=opt.lines||[];
+  const top=Math.max(1,...[...series,...lines].flatMap(s=>s.values.filter(v=>v!=null)));
   const step=niceStep(top), nt=Math.ceil(top*1.08/step), max=step*nt;   // 上に数字のぶんの余白
   const ys=v=>T+(H-T-B)*(1-v/max);
   const u=el('text',{x:4,y:T-6},svg);u.textContent='kWh';
@@ -109,15 +112,28 @@ function bars(box,cats,series,opt={}){
     el('line',{x1:L,x2:W-R,y1:y,y2:y,stroke:css(i?'--grid':'--line'),'stroke-width':1},svg);
     const t=el('text',{x:L-6,y:y+4,'text-anchor':'end'},svg);t.textContent=v>=1000?(v/1000).toLocaleString('ja-JP')+'k':v;}
   const gw=(W-L-R)/cats.length, n=series.length, gap=2;
-  const bw=Math.max(2,Math.min(28,(gw*0.78-gap*(n-1))/n));
+  const bw=Math.max(2,Math.min(opt.maxBar||28,(gw*(n>1?0.78:0.55)-gap*(n-1))/n));
   const gx=i=>L+gw*i+(gw-(bw*n+gap*(n-1)))/2;
   cats.forEach((c,i)=>{const t=el('text',{x:L+gw*(i+.5),y:H-6,'text-anchor':'middle'},svg);t.textContent=c;});
+  const labels=[];   // 棒の上の数字は線より手前に描く
   series.forEach((s,j)=>s.values.forEach((v,i)=>{
     if(v==null)return;const x=gx(i)+j*(bw+gap),y=ys(v);
     el('path',{d:barPath(x,y,bw,ys(0)-y),fill:s.colors?s.colors[i]:s.color,'fill-opacity':s.faded&&s.faded[i]?0.4:1},svg);
-    if(s.label&&s.label[i]){const t=el('text',{x:x+bw/2,y:y-5,'text-anchor':'middle'},svg);
-      t.textContent=s.label[i];t.style.fill=css('--text');t.style.fontSize='10px';}
+    if(s.label&&s.label[i])labels.push([x+bw/2,y-5,s.label[i]]);
   }));
+  // 折れ線: 月の中央を通るなめらかな線（カーディナルスプライン）と点
+  lines.forEach(ln=>{
+    const pts=ln.values.map((v,i)=>v==null?null:[L+gw*(i+.5),ys(v)]);
+    let seg=[];
+    const draw=()=>{if(seg.length>1){let d=`M${seg[0][0]},${seg[0][1]}`;
+        for(let k=0;k<seg.length-1;k++){const p0=seg[k-1]||seg[k],p1=seg[k],p2=seg[k+1],p3=seg[k+2]||p2,t=0.18;
+          d+=`C${p1[0]+(p2[0]-p0[0])*t},${p1[1]+(p2[1]-p0[1])*t} ${p2[0]-(p3[0]-p1[0])*t},${p2[1]-(p3[1]-p1[1])*t} ${p2[0]},${p2[1]}`;}
+        el('path',{d,fill:'none',stroke:ln.color,'stroke-width':2.5,'stroke-linejoin':'round','stroke-linecap':'round'},svg);}
+      seg.forEach(q=>el('circle',{cx:q[0],cy:q[1],r:3,fill:ln.color,stroke:css('--card'),'stroke-width':1.5},svg));seg=[];};
+    pts.forEach(q=>{if(q)seg.push(q);else draw();});draw();
+  });
+  labels.forEach(([x,y,txt])=>{const t=el('text',{x,y,'text-anchor':'middle'},svg);t.textContent=txt;
+    Object.assign(t.style,{fill:css('--text'),fontSize:'10px',stroke:css('--card'),strokeWidth:'3px',paintOrder:'stroke',strokeLinejoin:'round'});});
   // 当たり判定は月ごとの列全体（棒より広く）
   const tip=document.getElementById('tip');
   cats.forEach((c,i)=>{const hit=el('rect',{x:L+gw*i,y:T,width:gw,height:H-T-B,fill:'transparent'},svg);
@@ -146,17 +162,16 @@ function render(){
   const lbl=months.map((mo,i)=>curFull[i]&&avg[i]?pctTxt(pct(cur[i],avg[i].v)):(cur[i]!=null&&!curFull[i]?'途中':''));
   const pastName=past.length?`過去平均（${past[0]}〜${past[past.length-1]}年）`:'過去平均';
 
+  const cAvg=css('--avgline');
   document.getElementById('lg1').innerHTML=
-    `<span style="--c:${cPast}">${pastName}</span><span style="--c:${cLast}">${Y-1}年</span><span style="--c:${cThis}">${Y}年</span>`;
-  document.getElementById('sub1').textContent='オレンジの棒の上の数字は、過去平均との差。薄い棒はまだ途中の月。棒を押すと数値が出る。';
+    `<span style="--c:${cThis}">${Y}年</span><span class="ln" style="--c:${cLast}">${Y-1}年</span><span class="ln" style="--c:${cAvg}">${pastName}</span>`;
+  document.getElementById('sub1').textContent='棒が今年、線が去年と過去平均。棒の上の数字は過去平均との差。薄い棒はまだ途中の月。押すと数値が出る。';
   bars(document.getElementById('c1'),months.map(m=>m+'月'),[
-    {name:pastName,color:cPast,values:avg.map(a=>a&&a.v)},
-    {name:`${Y-1}年`,color:cLast,values:last},
     {name:`${Y}年`,color:cThis,values:cur,faded:curFull.map(f=>!f),label:lbl},
-  ],{h:260,tip:i=>{const m=get(Y,i+1);
+  ],{h:280,maxBar:40,lines:[{color:cAvg,values:avg.map(a=>a&&a.v)},{color:cLast,values:last}],tip:i=>{const m=get(Y,i+1);
     return `<b>${i+1}月</b><br>${dot(cThis)}${Y}年: ${fmt(cur[i])} kWh${m&&!curFull[i]?`（${m.days}日分・途中）`:''}`
       +`<br>${dot(cLast)}${Y-1}年: ${fmt(last[i])} kWh`
-      +`<br>${dot(cPast)}過去平均: ${avg[i]?fmt(avg[i].v)+` kWh（${avg[i].n}年分）`:'—'}`
+      +`<br>${dot(cAvg)}過去平均: ${avg[i]?fmt(avg[i].v)+` kWh（${avg[i].n}年分）`:'—'}`
       +(curFull[i]&&avg[i]?`<br>過去平均との差: ${pctTxt(pct(cur[i],avg[i].v))}`:'');}});
 
   // 同じ期間（選んだ年のそろっている月）で年ごとに比べる
