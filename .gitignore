@@ -30,3 +30,4 @@ network_alert_old.txt
 .check_network.lock
 .poll.lock
 retry/
+.cameras_published.json
