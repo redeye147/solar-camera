@@ -28,7 +28,7 @@ PY
 fi
 test -f .solar_mail.conf || { echo "~/.solar_mail.conf がありません（server/mail.conf.example 参照）"; exit 1; }
 b=backup_$(date +%Y%m%d_%H%M%S); mkdir -p "$b"
-for f in mailer.py check_rpi.py daily_report.py mieloop.py line_daily_report.py line_monthly_report.py line_api.py; do
+for f in mailer.py check_rpi.py daily_report.py mieloop.py line_daily_report.py line_monthly_report.py line_api.py pcs_watch.py; do
   if [ -e "$f" ]; then cp -p "$f" "$b/"; rm -f "$f"; fi
 done
 echo "既存スクリプトの退避先: ~/$b"
@@ -42,7 +42,7 @@ REMOTE
 
 scp "${SSH_OPTS[@]}" server/mailer.py server/check_rpi.py server/daily_report.py \
     server/mieloop.py server/line_daily_report.py server/mieloop_archive.py \
-    server/line_monthly_report.py server/line_api.py "$H":
+    server/line_monthly_report.py server/line_api.py server/pcs_watch.py "$H":
 scp "${SSH_OPTS[@]}" index.html monthly.html power.html photo.html "$H:$W/"   # 閲覧サイトの画面
 # LINE 日報と異常ログのメールを毎日 20:05 に送る（20:00 の写真が届いてから）。
 # みえるーぷのデータの保存（20:15）と月報（毎月1日 20:05）の行も無ければ追加する。
@@ -53,12 +53,14 @@ echo "$cur" | grep -q line_daily_report.py || \
   cur="$cur"$'\n'"5 20 * * * /usr/bin/python3 /home/solar/line_daily_report.py >> /home/solar/line_daily_report.log 2>&1"
 echo "$cur" | grep -q mieloop_archive.py || \
   cur="$cur"$'\n'"15 20 * * * /usr/bin/python3 /home/solar/mieloop_archive.py >> /home/solar/mieloop_archive.log 2>&1"
+echo "$cur" | grep -q pcs_watch.py || \
+  cur="$cur"$'\n'"*/30 6-18 * * * /usr/bin/python3 /home/solar/pcs_watch.py >> /home/solar/pcs_watch.log 2>&1"
 echo "$cur" | grep -q line_monthly_report.py || \
   cur="$cur"$'\n'"5 20 1 * * /usr/bin/python3 /home/solar/line_monthly_report.py >> /home/solar/line_monthly_report.log 2>&1"
 printf '%s\n' "$cur" | grep -v '^$' \
   | sed -E '/daily_report\.py/ s/^[0-9*,\/-]+[[:space:]]+[0-9*,\/-]+[[:space:]]/5 20 /' \
   | sed -E '/line_monthly_report\.py/ s/^[0-9*,\/-]+[[:space:]]+[0-9*,\/-]+[[:space:]]+[0-9*,\/-]+[[:space:]]/5 20 1 /' | crontab -
-crontab -l | grep -E 'daily_report.py|mieloop_archive.py|line_monthly_report.py' | sed 's/^/  cron: /'
+crontab -l | grep -E 'daily_report.py|mieloop_archive.py|line_monthly_report.py|pcs_watch.py' | sed 's/^/  cron: /'
 CRON
 # 発電量グラフ（power.html）のデータを、保存済みの CSV から作っておく（毎日 20:15 にも更新）
 ssh "${SSH_OPTS[@]}" "$H" 'cd ~ && [ -f archive/mieloop_daily.csv ] && python3 mieloop_archive.py --chart || true'
