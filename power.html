@@ -9,7 +9,7 @@
   --bg:#111; --card:#1a1a1a; --line:#333; --grid:#2a2a2a;
   --text:#eee; --text2:#9c9c9c; --text3:#666;
   --past:#6b6b6b; --avgline:#b4b4b4; --last:#338ced; --this:#e76624;
-  --pcs1:#338ced; --pcs2:#e76624;
+  --pcs1:#338ced; --pcs2:#e76624; --irr:#f0c040;
 }
 body{background:var(--bg);color:var(--text);font-family:sans-serif;margin:0;padding:16px;}
 h1{font-size:1.1em;color:#aaa;margin:0 0 12px;text-align:center;}
@@ -40,6 +40,13 @@ th,td{border-bottom:1px solid #2a2a2a;padding:3px 6px;text-align:right;}
 th:first-child,td:first-child{text-align:left;}
 .note{font-size:11px;color:var(--text3);line-height:1.6;margin-top:16px;}
 #msg{color:var(--text2);text-align:center;margin-top:40px;}
+.mnav{display:flex;align-items:center;justify-content:space-between;margin:0 0 6px;}
+.mnav button{background:#222;color:var(--text);border:1px solid #444;border-radius:6px;padding:3px 12px;font-size:14px;cursor:pointer;}
+.mnav button:disabled{opacity:.3;cursor:default;}
+.mnav b{font-size:15px;}
+.sum{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px;}
+.sum div{flex:1 1 140px;background:#222;border-radius:6px;padding:8px 10px;font-size:12px;color:var(--text2);}
+.sum div b{display:block;font-size:16px;color:var(--text);margin-top:2px;}
 </style>
 </head>
 <body>
@@ -49,6 +56,14 @@ th:first-child,td:first-child{text-align:left;}
 <div class="controls">表示する年 <select id="year"></select></div>
 <div id="msg">読み込み中…</div>
 <div id="main" style="display:none">
+  <div class="card" id="dcard" style="display:none">
+    <h2>日ごとの発電量</h2>
+    <div class="mnav"><button id="dprev">◀</button><b id="dtitle"></b><button id="dnext">▶</button></div>
+    <div class="sum" id="dsum"></div>
+    <div class="legend" id="lg0"></div>
+    <div class="chart" id="c0"></div>
+  </div>
+
   <div class="card"><div class="tiles" id="tiles"></div></div>
 
   <div class="card">
@@ -102,20 +117,27 @@ function niceStep(v){if(v<=0)return 1;const p=Math.pow(10,Math.floor(Math.log10(
    opt.lines: [{color, values[]}]（棒と同じ目盛り。値の無い月で線を切る） */
 function bars(box,cats,series,opt={}){
   box.innerHTML='';
-  const W=box.clientWidth||600, H=opt.h||240, L=44, R=6, T=opt.top||24, B=22;
+  const rt=opt.right, W=box.clientWidth||600, H=opt.h||240, L=44, R=rt?40:6, T=opt.top||24, B=22;
   const svg=el('svg',{width:W,height:H},box);
   const lines=opt.lines||[];
   const top=Math.max(1,...[...series,...lines].flatMap(s=>s.values.filter(v=>v!=null)));
   const step=niceStep(top), nt=Math.ceil(top*1.08/step), max=step*nt;   // 上に数字のぶんの余白
   const ys=v=>T+(H-T-B)*(1-v/max);
   const u=el('text',{x:4,y:T-6},svg);u.textContent=opt.unit||'kWh';
+  let ry=null;   // 右の目盛り（日射量など）。左と同じ本数の目盛りに合わせる
+  if(rt){const rtop=Math.max(1,...rt.values.filter(v=>v!=null));const need=rtop*1.05/nt, p10=Math.pow(10,Math.floor(Math.log10(need)));
+    const rs=[1,2,2.5,5,10].map(k=>k*p10).find(v=>v>=need);
+    ry=v=>T+(H-T-B)*(1-v/(rs*nt));
+    const ut=el('text',{x:W-2,y:T-6,'text-anchor':'end'},svg);ut.textContent=rt.unit;
+    for(let i=0;i<=nt;i++){const t=el('text',{x:W-R+6,y:ry(rs*i)+4},svg);t.textContent=rs*i;}}
   for(let i=0;i<=nt;i++){const v=step*i,y=ys(v);
     el('line',{x1:L,x2:W-R,y1:y,y2:y,stroke:css(i?'--grid':'--line'),'stroke-width':1},svg);
     const t=el('text',{x:L-6,y:y+4,'text-anchor':'end'},svg);t.textContent=v>=1000?(v/1000).toLocaleString('ja-JP')+'k':v+(opt.unit==='%'?'%':'');}
   const gw=(W-L-R)/cats.length, n=series.length, gap=2;
   const bw=Math.max(2,Math.min(opt.maxBar||28,(gw*(n>1?0.78:0.55)-gap*(n-1))/n));
   const gx=i=>L+gw*i+(gw-(bw*n+gap*(n-1)))/2;
-  cats.forEach((c,i)=>{const t=el('text',{x:L+gw*(i+.5),y:H-6,'text-anchor':'middle'},svg);t.textContent=c;});
+  cats.forEach((c,i)=>{if(opt.showCat&&!opt.showCat(i,gw))return;
+    const t=el('text',{x:L+gw*(i+.5),y:H-6,'text-anchor':'middle'},svg);t.textContent=c;});
   const labels=[];   // 棒の上の数字は線より手前に描く
   series.forEach((s,j)=>s.values.forEach((v,i)=>{
     if(v==null)return;const x=gx(i)+j*(bw+gap),y=ys(v);
@@ -123,13 +145,15 @@ function bars(box,cats,series,opt={}){
     if(s.label&&s.label[i])labels.push([x+bw/2,y-5,s.label[i]]);
   }));
   // 折れ線: 月の中央を通るなめらかな線（カーディナルスプライン）と点
-  lines.forEach(ln=>{
-    const pts=ln.values.map((v,i)=>v==null?null:[L+gw*(i+.5),ys(v)]);
+  [...lines,...(rt?[rt]:[])].forEach(ln=>{
+    const sc=ln===rt?ry:ys;
+    const pts=ln.values.map((v,i)=>v==null?null:[L+gw*(i+.5),sc(v)]);
     let seg=[];
     const draw=()=>{if(seg.length>1){let d=`M${seg[0][0]},${seg[0][1]}`;
-        for(let k=0;k<seg.length-1;k++){const p0=seg[k-1]||seg[k],p1=seg[k],p2=seg[k+1],p3=seg[k+2]||p2,t=0.18;
+        if(ln.straight)d+=seg.slice(1).map(q=>`L${q[0]},${q[1]}`).join('');
+        else for(let k=0;k<seg.length-1;k++){const p0=seg[k-1]||seg[k],p1=seg[k],p2=seg[k+1],p3=seg[k+2]||p2,t=0.18;
           d+=`C${p1[0]+(p2[0]-p0[0])*t},${p1[1]+(p2[1]-p0[1])*t} ${p2[0]-(p3[0]-p1[0])*t},${p2[1]-(p3[1]-p1[1])*t} ${p2[0]},${p2[1]}`;}
-        el('path',{d,fill:'none',stroke:ln.color,'stroke-width':2.5,'stroke-linejoin':'round','stroke-linecap':'round'},svg);}
+        el('path',{d,fill:'none',stroke:ln.color,'stroke-width':ln.width||2.5,'stroke-dasharray':ln.dash||'','stroke-linejoin':'round','stroke-linecap':'round'},svg);}
       if(!ln.noDots)seg.forEach(q=>el('circle',{cx:q[0],cy:q[1],r:3,fill:ln.color,stroke:css('--card'),'stroke-width':1.5},svg));seg=[];};
     pts.forEach(q=>{if(q)seg.push(q);else draw();});draw();
   });
@@ -237,8 +261,44 @@ function render(){
   document.getElementById('tbl').innerHTML=h+'</table><p>単位 kWh</p>';
 }
 
+// 日ごとの発電量（その月の棒＋日射量の線＋過去の同じ月の 1 日平均）
+let D={}, DM=[], dIdx=0;
+function renderDaily(){
+  const ym=DM[dIdx], [y,m]=ym.split('-').map(Number), nd=new Date(y,m,0).getDate();
+  const cThis=css('--this'), cIrr=css('--irr'), cAvg=css('--avgline');
+  const day=d=>D[`${ym}-${String(d).padStart(2,'0')}`];
+  const ds=[...Array(nd)].map((_,i)=>i+1);
+  const kwh=ds.map(d=>day(d)?day(d)[0]:null), yen=ds.map(d=>day(d)?day(d)[1]:null), irr=ds.map(d=>day(d)?day(d)[2]:null);
+  // 過去の同じ月の 1 日平均（データのそろった年だけ）
+  const pm=Object.keys(M).filter(k=>k.slice(5)===ym.slice(5)&&k<ym&&full(M[k]));
+  const avgD=pm.length?pm.reduce((a,k)=>a+M[k].kwh,0)/pm.reduce((a,k)=>a+M[k].days,0):null;
+  const got=ds.filter(d=>day(d)), last=got[got.length-1];
+  const tk=kwh.reduce((a,v)=>a+(v||0),0), ty=yen.reduce((a,v)=>a+(v||0),0);
+  document.getElementById('dtitle').textContent=`${y}年${m}月`;
+  document.getElementById('dprev').disabled=dIdx===0;
+  document.getElementById('dnext').disabled=dIdx===DM.length-1;
+  document.getElementById('dsum').innerHTML=
+    (last?`<div>${m}/${last} の発電量<b>${fmt(kwh[last-1])} kWh・${fmt(yen[last-1])} 円</b></div>`:'')
+    +`<div>${m}月の合計（${got.length}日分）<b>${fmt(tk)} kWh・${fmt(ty)} 円</b></div>`;
+  const hasIrr=irr.some(v=>v!=null);
+  document.getElementById('lg0').innerHTML=`<span style="--c:${cThis}">発電量（kWh）</span>`
+    +(hasIrr?`<span class="ln" style="--c:${cIrr}">平均日射量（W/m²）</span>`:'')
+    +(avgD?`<span class="ln" style="--c:${cAvg}">過去の${m}月の1日平均（${avgD.toFixed(1)} kWh）</span>`:'');
+  bars(document.getElementById('c0'),ds.map(String),[{name:'発電量',color:cThis,values:kwh}],
+    {h:260,maxBar:22,lines:avgD?[{color:cAvg,values:ds.map(()=>avgD),noDots:true,width:1.5,dash:'5 4'}]:[],
+     right:hasIrr?{color:cIrr,values:irr,unit:'W/m²',straight:true,width:2}:null,
+     showCat:(i,gw)=>gw>=16||i===0||(i+1)%5===0,
+     tip:i=>`<b>${m}/${i+1}</b><br>${dot(cThis)}発電量: ${kwh[i]==null?'—':kwh[i].toFixed(1)+' kWh'}${yen[i]!=null?`（${fmt(yen[i])} 円）`:''}`
+       +(hasIrr?`<br>${dot(cIrr)}平均日射量: ${irr[i]==null?'—':fmt(irr[i])+' W/m²'}`:'')
+       +(avgD&&kwh[i]!=null?`<br>${m}月の1日平均との比: ${Math.round(kwh[i]/avgD*100)}%`:'')});
+}
+
 function init(data){
   M=data.months;updated=data.updated;
+  if(data.daily){D=data.daily;DM=[...new Set(Object.keys(D).map(k=>k.slice(0,7)))].sort();dIdx=DM.length-1;
+    if(DM.length){document.getElementById('dcard').style.display='block';
+      document.getElementById('dprev').onclick=()=>{if(dIdx>0){dIdx--;renderDaily();}};
+      document.getElementById('dnext').onclick=()=>{if(dIdx<DM.length-1){dIdx++;renderDaily();}};}}
   YEARS=[...new Set(Object.keys(M).map(k=>+k.slice(0,4)))].sort();
   const sel=document.getElementById('year');
   sel.innerHTML=YEARS.slice().reverse().map(y=>`<option>${y}</option>`).join('');
@@ -249,8 +309,8 @@ function init(data){
   document.getElementById('note').textContent=
     `データ: みえるーぷ（${first.replace('-','年')}月から・ConoHa に毎日保存）。過去平均は選んだ年より前の、データがそろった月の平均。`
     +'日射計は 2026-05-04 に付け直したため、それより前の日射量は使っていない（このページは発電量だけ）。';
-  render();
-  let t;window.addEventListener('resize',()=>{clearTimeout(t);t=setTimeout(render,150);});
+  render(); if(DM.length)renderDaily();
+  let t;window.addEventListener('resize',()=>{clearTimeout(t);t=setTimeout(()=>{render();if(DM.length)renderDaily();},150);});
 }
 
 fetch('power_monthly.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.json();}).then(init)
