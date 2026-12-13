@@ -11,11 +11,18 @@ GAS（Gmail → LINE の転送）とは別に、監視システムの通知だ�
 
   line_api.py --setup   トークンを入力して設定ファイルを作る（画面に表示しない）
   line_api.py --test    テストメッセージを送る
+  line_api.py --richmenu  トーク画面の下のメニュー（richmenu.png の 4 つのボタン）を作り直す
 """
 import json, os, sys, urllib.error, urllib.request
 
 CONF = os.environ.get("SOLAR_LINE_CONF", os.path.expanduser("~/.solar_line.conf"))
 API = "https://api.line.me/v2/bot/message/"
+BOT = "https://api.line.me/v2/bot/"
+SITE = "https://solar.redeye-lab.com"
+MENU_IMAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "richmenu.png")
+# メニューのボタン（左から。画像 2500x843 を 4 等分）
+MENU = [("今日の詳細", f"{SITE}/report.html"), ("最新の写真", f"{SITE}/photo.html"),
+        ("発電量グラフ", f"{SITE}/power.html"), ("カメラ", f"{SITE}/")]
 MAX_TEXT = 4900                     # LINE の1吹き出しは 5000 文字まで
 
 
@@ -75,6 +82,46 @@ def notify(subject, body, fallback_mail=True):
     return False
 
 
+def _call(method, url, token, data=None, ctype="application/json"):
+    req = urllib.request.Request(url, data=data, method=method,
+                                 headers={"Authorization": "Bearer " + token, "Content-Type": ctype})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        body = r.read()
+    return json.loads(body) if body.strip() else {}
+
+
+def richmenu():
+    """メニューを作って全員の既定にする。前に作ったメニューは消す。"""
+    c = _conf()
+    if not c:
+        print(f"LINE の設定がありません（{CONF}）")
+        return False
+    t = c["token"]
+    w = 2500 // len(MENU)
+    menu = {"size": {"width": 2500, "height": 843}, "selected": True,
+            "name": "solar-menu", "chatBarText": "メニュー",
+            "areas": [{"bounds": {"x": i * w, "y": 0, "width": w, "height": 843},
+                       "action": {"type": "uri", "label": name, "uri": uri}}
+                      for i, (name, uri) in enumerate(MENU)]}
+    try:
+        old = [m["richMenuId"] for m in _call("GET", BOT + "richmenu/list", t).get("richmenus", [])]
+        mid = _call("POST", BOT + "richmenu", t, json.dumps(menu).encode())["richMenuId"]
+        with open(MENU_IMAGE, "rb") as f:
+            _call("POST", f"https://api-data.line.me/v2/bot/richmenu/{mid}/content", t, f.read(), "image/png")
+        _call("POST", BOT + f"user/all/richmenu/{mid}", t)
+        for o in old:
+            _call("DELETE", BOT + f"richmenu/{o}", t)
+    except urllib.error.HTTPError as e:
+        print(f"メニューの設定に失敗: {e.code} {e.read().decode(errors='replace')[:300]}")
+        return False
+    except Exception as e:
+        print(f"メニューの設定に失敗: {type(e).__name__}: {e}")
+        return False
+    print(f"メニューを設定しました（{' / '.join(n for n, _ in MENU)}）。"
+          "LINE のトーク画面を開き直すと下に出ます")
+    return True
+
+
 def setup():
     import getpass
     token = getpass.getpass("チャネルアクセストークン（長期）を貼り付けて Enter（表示されません）: ").strip()
@@ -91,6 +138,8 @@ def setup():
 if __name__ == "__main__":
     if "--setup" in sys.argv:
         setup()
+    elif "--richmenu" in sys.argv:
+        sys.exit(0 if richmenu() else 1)
     elif "--test" in sys.argv:
         ok = send("[テスト] 太陽光発電所の監視システムから LINE への送信テストです")
         print("送信成功" if ok else "送信失敗")

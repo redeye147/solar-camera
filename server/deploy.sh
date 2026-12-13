@@ -42,7 +42,8 @@ REMOTE
 
 scp "${SSH_OPTS[@]}" server/mailer.py server/check_rpi.py server/daily_report.py \
     server/mieloop.py server/line_daily_report.py server/mieloop_archive.py \
-    server/line_monthly_report.py server/line_api.py server/pcs_watch.py server/camlist.py "$H":
+    server/line_monthly_report.py server/line_api.py server/pcs_watch.py server/camlist.py \
+    server/richmenu.png "$H":
 scp "${SSH_OPTS[@]}" index.html monthly.html power.html photo.html report.html "$H:$W/"   # 閲覧サイトの画面
 # LINE 日報と異常ログのメールを毎日 20:05 に送る（20:00 の写真が届いてから）。
 # みえるーぷのデータの保存（20:15）と月報（毎月1日 20:05）の行も無ければ追加する。
