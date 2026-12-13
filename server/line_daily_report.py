@@ -2,7 +2,7 @@
 """LINE 用の日報メール（ConoHa の cron: 5 20 * * *）。
 
 ~/.solar_line.conf があれば ConoHa から LINE へ直接送る（line_api.py）。無ければ
-件名「[日報] 太陽光発電所」のメールを自分宛てに送る。
+件名「[日報] 府馬_太陽光発電所」のメールを自分宛てに送る。
 
 LINE は短いカード（Flex Message）1 通にする:
   発電量（12月平均の何%）・天気（絵文字と気温・降水）・今月・PCS と回線・⚠️（あるときだけ）
@@ -489,7 +489,7 @@ def build(today, info=None):
     short += [l for l in detail if l.startswith("📅")] + sys_lines + warnings
 
     tag = "[日報][要確認]" if warnings else "[日報]"
-    subject = f"{tag} 太陽光発電所"   # 日付は入れない（LINE 側で日付が重複するため）
+    subject = f"{tag} 府馬_太陽光発電所"   # 日付は入れない（LINE 側で日付が重複するため）
     notes = [info[k] for k in ("month_avg", "fit", "weather", "pcs_hist") if k in info]
     report = {"date": today.isoformat(), "title": subject, "alert": bool(warnings),
               "summary": short, "detail": detail + sys_lines + warnings,
