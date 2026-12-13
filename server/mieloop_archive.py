@@ -20,6 +20,7 @@ from mieloop import Mieloop
 ARCHIVE = os.path.expanduser("~/archive/mieloop_daily.csv")
 MONTHLY_JSON = "/var/www/html/solar/power_monthly.json"   # 閲覧サイトのグラフ（power.html）用
 FIELDS = ["date", "kwh", "yen", "irr", "temp", "pcs1_kwh", "pcs2_kwh"]
+IRR_FROM = "2026-05-04"                   # 日射計を付け直した日（それより前の日射量は使わない）
 PCS_COLS = {"1": "pcs1_kwh", "2": "pcs2_kwh"}
 RECENT_DAYS = 7          # 毎日取り直す日数（みえるーぷ側の後からの修正も反映する）
 BACKFILL_MAX_YEARS = 20
@@ -76,15 +77,19 @@ def merge(rows, new):
 
 def write_monthly(rows, path=MONTHLY_JSON):
     """月ごとの合計を power.html 用の JSON に書き出す。
-    {"updated": ..., "months": {"YYYY-MM": {"kwh", "pcs1", "pcs2", "days", "mdays"}}}
-    days = データのある日数、mdays = その月の日数（途中の月の判定用）。"""
-    months = {}
+    {"updated": ..., "months": {"YYYY-MM": {"kwh", "pcs1", "pcs2", "days", "mdays"}},
+     "daily": {"YYYY-MM-DD": [kwh, 円, 平均日射量]}}
+    days = データのある日数、mdays = その月の日数（途中の月の判定用）。
+    daily は「日ごとの発電量」のグラフ用（日射量は日射計を付け直した IRR_FROM から）。"""
+    months, daily = {}, {}
+    num = lambda v: round(float(v), 1) if v not in (None, "") else None
     for k, r in rows.items():
         if not r.get("kwh"):
             continue
         mo = months.setdefault(k[:7], {"kwh": 0.0, "pcs1": 0.0, "pcs2": 0.0, "days": 0, "pcs_days": 0})
         mo["kwh"] += float(r["kwh"])
         mo["days"] += 1
+        daily[k] = [num(r["kwh"]), num(r.get("yen")), num(r.get("irr")) if k >= IRR_FROM else None]
         if r.get("pcs1_kwh") and r.get("pcs2_kwh"):
             mo["pcs1"] += float(r["pcs1_kwh"])
             mo["pcs2"] += float(r["pcs2_kwh"])
@@ -94,7 +99,8 @@ def write_monthly(rows, path=MONTHLY_JSON):
         mo["mdays"] = calendar.monthrange(y, mth)[1]
         for c in ("kwh", "pcs1", "pcs2"):
             mo[c] = round(mo[c], 1)
-    data = {"updated": datetime.now().strftime("%Y-%m-%d %H:%M"), "months": dict(sorted(months.items()))}
+    data = {"updated": datetime.now().strftime("%Y-%m-%d %H:%M"), "months": dict(sorted(months.items())),
+            "daily": dict(sorted(daily.items()))}
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
