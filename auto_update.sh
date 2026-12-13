@@ -56,7 +56,7 @@ if [ -e .no_auto_update ]; then
   log "一時停止中（.no_auto_update あり）"; exit 0
 fi
 
-eval "$(python3 -c "import config;print(f'H={config.CONOHA_USER}@{config.CONOHA_HOST} K={config.SSH_KEY} CAM={config.CAMERA_HOST}')")"
+eval "$(python3 -c "import config,cameras;print(f'H={config.CONOHA_USER}@{config.CONOHA_HOST} K={config.SSH_KEY} CAM={cameras.primary_host()}')")"
 
 health() {   # 正常なら 0。だめな項目を表示する
   local ng=""

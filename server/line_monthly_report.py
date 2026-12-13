@@ -21,7 +21,7 @@
 import calendar, csv, glob, json, os, re, statistics, sys, urllib.parse, urllib.request
 from collections import Counter
 from datetime import date, datetime, timedelta
-import line_api
+import camlist, line_api
 
 SITE = "https://solar.redeye-lab.com"
 ARCHIVE = os.path.expanduser("~/archive/mieloop_daily.csv")
@@ -164,15 +164,17 @@ def classify(line):
     return "その他の記録"
 
 
-def capture_gaps(y, m, today):
-    """定時の撮影が届かなかった回数（画像が1枚も無い日は、画像の保存期間外として数えない）。"""
+def capture_gaps(y, m, today, cam=None):
+    """定時の撮影が届かなかった回数（そのカメラの画像が1枚も無い日は、画像の保存期間外
+    またはカメラを付ける前として数えない）。"""
+    cam = cam or camlist.load()[0]
+    hours = CAPTURE_HOURS if cam["id"] == 1 else cam["hours"]
     start, end = month_range(y, m)
     miss, d = 0, start
     while d <= min(end, today - timedelta(days=1)):
-        names = {os.path.basename(p)[9:13] for p in
-                 glob.glob(f"{IMAGE_DIR}/{d:%Y%m%d}_*.jpg")}
+        names = {n[9:13] for n in camlist.files(cam, d, IMAGE_DIR)}
         if names:
-            miss += sum(1 for h in CAPTURE_HOURS if f"{h:02d}00" not in names)
+            miss += sum(1 for h in hours if f"{h:02d}00" not in names)
         d += timedelta(days=1)
     return miss
 
@@ -206,9 +208,11 @@ def errors(y, m, today):
         k = classify(l)
         if k:
             kinds[k] += 1
-    gaps = capture_gaps(y, m, today)
-    if gaps:
-        kinds["撮影の欠け"] += gaps
+    cams = camlist.load()
+    for c in cams:
+        gaps = capture_gaps(y, m, today, c)
+        if gaps:   # 1 台目は今までどおり「撮影の欠け」、2 台目からは名前を付ける
+            kinds["撮影の欠け" if c["id"] == 1 else f"撮影の欠け（{c['name']}）"] += gaps
     stops = rpi_stops(y, m)
     if stops:
         kinds["撮影停止アラート"] += stops
@@ -257,7 +261,7 @@ def thoughts(cur, avg, w_cur, w_avg, pcs_now, pcs_past, errs):
     elif net:
         out.append(f"回線の不調が {net} 回あったが、自動で復旧している。")
     elif not pcs_alert:
-        gaps = sum(n for k, n in errs if k == "撮影の欠け")
+        gaps = sum(n for k, n in errs if k.startswith("撮影の欠け"))
         out.append(f"撮影の欠けが {gaps} 回あったが、ほかは問題なし。" if gaps
                    else "監視システムは1か月問題なし。")
     return out

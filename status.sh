@@ -2,7 +2,7 @@
 # solarcam (Raspberry Pi) と ConoHa の状態を一覧表示する。
 #   ~/solar/status.sh
 cd "$(dirname "$0")" || exit 1
-eval "$(python3 -c "import config;print(f'H={config.CONOHA_USER}@{config.CONOHA_HOST} K={config.SSH_KEY} CAM={config.CAMERA_HOST}')")"
+eval "$(python3 -c "import config,cameras;print(f'H={config.CONOHA_USER}@{config.CONOHA_HOST} K={config.SSH_KEY} CAM={cameras.primary_host()}')")"
 ok() { echo "  ✅ $*"; }
 ng() { echo "  ❌ $*"; }
 na() { echo "  ー $*"; }
@@ -37,7 +37,9 @@ ts=$(tailscale status --peers=false 2>/dev/null | head -1)
 [ -n "$ts" ] && ok "Tailscale: $(echo "$ts" | awk '{print $1, $2}')" || ng "Tailscale が動いていない"
 
 echo "[カメラ・撮影]"
-nc -z -w 3 "$CAM" 554 2>/dev/null && ok "カメラ $CAM に届く" || ng "カメラ $CAM に届かない"
+while read -r cid cname chost cport; do   # カメラごと（1 台だけなら今までどおり）
+  nc -z -w 3 "$chost" "$cport" 2>/dev/null && ok "カメラ${cid} ${cname} $chost に届く" || ng "カメラ${cid} ${cname} $chost に届かない"
+done < <(python3 -c "import cameras;[print(c['id'],c['name'].replace(' ','_'),c['host'],c['port']) for c in cameras.load()]")
 last_ok=$(grep "撮影完了" capture.log 2>/dev/null | tail -1 | cut -c1-19)
 last_ng=$(grep "リトライ上限" capture.log 2>/dev/null | tail -1 | cut -c1-19)
 echo "  最後の撮影成功: ${last_ok:-なし} / 最後の撮影失敗: ${last_ng:-なし}"

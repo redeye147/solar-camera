@@ -32,7 +32,7 @@
 import glob, json, os, re, statistics, sys, urllib.parse, urllib.request
 from collections import Counter
 from datetime import date, datetime, timedelta
-import line_api
+import camlist, line_api
 
 SITE = "https://solar.redeye-lab.com"
 IMAGE_DIR = "/var/www/html/solar/images"
@@ -338,12 +338,17 @@ def is_info(line):
 
 def system_section(today, warnings, pcs_known=True, pcs_compared=True):
     """カメラ・回線の状態。"""
-    names = [os.path.basename(f) for f in glob.glob(f"{IMAGE_DIR}/{today:%Y%m%d}_*.jpg")]
-    shot = {n[9:11] for n in names if n[11:13] == "00"}            # 定時（:00）の撮影
-    expected = [h for h in CAPTURE_HOURS if h <= datetime.now().hour]
-    got = sum(1 for h in expected if f"{h:02d}" in shot)
-    if got < len(expected):
-        warnings.append(f"⚠️ 撮影 {got}/{len(expected)} 回（欠けあり）")
+    cams = camlist.load()
+    names = camlist.files(cams[0], today, IMAGE_DIR)                 # 1 台目
+    for c in cams:
+        shot = {n[9:11] for n in camlist.files(c, today, IMAGE_DIR)
+                if n[11:13] == "00"}                                 # 定時（:00）の撮影
+        hours = CAPTURE_HOURS if c["id"] == 1 else c["hours"]
+        expected = [h for h in hours if h <= datetime.now().hour]
+        got = sum(1 for h in expected if f"{h:02d}" in shot)
+        if got < len(expected):
+            who = "" if len(cams) == 1 else f"{c['name']}の"
+            warnings.append(f"⚠️ {who}撮影 {got}/{len(expected)} 回（欠けあり）")
 
     seen = set()   # 20:05 のメールが送信後にアーカイブへ移すので、両方を見て重複を除く
     for path in (ALERT_FILE, ALERT_ARCHIVE):
@@ -375,14 +380,29 @@ def system_section(today, warnings, pcs_known=True, pcs_compared=True):
     return ([f"🔧 {'・'.join(ok)}"] if ok else []), sorted(names)
 
 
-def photo_url(names):
-    noon = [n for n in names if n[9:13] == "1200"]
-    pick = noon[0] if noon else (names[-1] if names else None)
-    if not pick:
+def pick_photo(names):
+    """12 時の写真（無ければ 12 時にいちばん近い定時の写真、それも無ければ最後の写真）。"""
+    if not names:
         return None
-    # 画像そのものの URL だと LINE が写真を大きくプレビューするので、写真を開くだけの
-    # ページ（photo.html）へのリンクにする。押すとその写真が開く
-    return f"{SITE}/photo.html?f={pick}"
+    timed = [n for n in names if n[11:13] == "00"] or names
+    return min(timed, key=lambda n: (abs(int(n[9:11]) - 12), n))
+
+
+def photo_lines(today, names):
+    """📷 の行。カメラが 1 台なら今までどおり 1 行、2 台目からは名前付きで 1 台 1 行。"""
+    cams = camlist.load()
+    out = []
+    for c in cams:
+        files = names if c["id"] == 1 else camlist.files(c, today, IMAGE_DIR)
+        pick = pick_photo(files)
+        if not pick:
+            continue
+        # 画像そのものの URL だと LINE が写真を大きくプレビューするので、写真を開くだけの
+        # ページ（photo.html）へのリンクにする。押すとその写真が開く
+        when = f"{int(pick[9:11])}時" if pick[11:13] == "00" else f"{int(pick[9:11])}:{pick[11:13]}"
+        label = f"{when}の写真" if len(cams) == 1 else f"{c['name']} {when}"
+        out.append(f"📷 {label} {SITE}/photo.html?f={pick}")
+    return out
 
 
 def build(today, info=None):
@@ -401,10 +421,9 @@ def build(today, info=None):
     body = "\n".join(lines + sys_lines)
     if warnings:
         body += "\n" + "\n".join(warnings)
-    url = photo_url(names)
-    if url:   # 「PHOTO:」で始めると GAS が写真として送るので、ふつうのリンクの行にする
-        label = "12時の写真" if "_1200" in url else "写真"
-        body += f"\n📷 {label} {url}"
+    # 「PHOTO:」で始めると GAS が写真として送るので、ふつうのリンクの行にする
+    for line in photo_lines(today, names):
+        body += f"\n{line}"
     tag = "[日報][要確認]" if warnings else "[日報]"
     subject = f"{tag} 太陽光発電所"   # 日付は入れない（LINE 側で日付が重複するため）
     return subject, body

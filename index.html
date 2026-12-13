@@ -28,6 +28,8 @@ select{background:#222;color:#eee;border:1px solid #444;border-radius:8px;paddin
 .thumb-label{font-size:10px;}
 .legend{display:flex;gap:12px;justify-content:center;font-size:11px;color:#666;margin:8px 0;}
 .legend-dot{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px;vertical-align:middle;}
+.cam-row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-bottom:8px;}
+.cam-row:empty{display:none;}
 </style>
 </head>
 <body>
@@ -44,6 +46,7 @@ select{background:#222;color:#eee;border:1px solid #444;border-radius:8px;paddin
   <button class="capture-btn" id="capture-btn" onclick="requestCapture()">今すぐ撮影</button>
 </div>
 <div id="capture-msg"></div>
+<div class="cam-row" id="cam-row"></div>
 
 <img id="main-img" src="" alt="カメラ画像">
 <div id="img-time">画像を選択してください</div>
@@ -57,7 +60,10 @@ select{background:#222;color:#eee;border:1px solid #444;border-radius:8px;paddin
 <div class="thumb-row" id="thumb-row"></div>
 
 <script>
-let allFiles = [];
+let allFiles = [];      // 今見ているカメラの写真
+let everyFile = [];     // 全部のカメラの写真
+let cams = [{id:1,name:'カメラ',suffix:''}];
+let camSuffix = '';     // 1 台目は ''、2 台目からは '_2' など
 let currentDate = '';
 
 function pad(n){return String(n).padStart(2,'0');}
@@ -69,7 +75,7 @@ function dateStr(d){
 function selectToday(){
   const d = new Date();
   setDate(dateStr(d));
-  document.querySelectorAll('.day-btn').forEach(b=>b.classList.remove('active'));
+  document.querySelectorAll('.selector-row .day-btn').forEach(b=>b.classList.remove('active'));
   event.target.classList.add('active');
 }
 
@@ -77,12 +83,12 @@ function selectYesterday(){
   const d = new Date();
   d.setDate(d.getDate()-1);
   setDate(dateStr(d));
-  document.querySelectorAll('.day-btn').forEach(b=>b.classList.remove('active'));
+  document.querySelectorAll('.selector-row .day-btn').forEach(b=>b.classList.remove('active'));
   event.target.classList.add('active');
 }
 
 function onSelectChange(){
-  document.querySelectorAll('.day-btn').forEach(b=>b.classList.remove('active'));
+  document.querySelectorAll('.selector-row .day-btn').forEach(b=>b.classList.remove('active'));
   const y = document.getElementById('sel-year').value;
   const m = document.getElementById('sel-month').value;
   const day = document.getElementById('sel-day').value;
@@ -100,6 +106,25 @@ function setDate(ds){
   document.getElementById('section-label').textContent =
     y+'/'+pad(m)+'/'+pad(d)+' の画像';
   renderThumbs(ds);
+}
+
+// 写真のファイル名 → カメラの番号の部分（'' / '_2' …）
+function suffixOf(f){const m=f.match(/^\d{8}_\d{4}(_\d+)?\.jpg$/);return m?(m[1]||''):null;}
+
+function esc(t){return String(t).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');}
+
+function renderCams(){
+  const row=document.getElementById('cam-row');
+  if(cams.length<2){row.innerHTML='';return;}
+  row.innerHTML=cams.map(c=>'<button class="day-btn'+((c.suffix||'')===camSuffix?' active':'')
+    +'" onclick="selectCam(\''+(c.suffix||'')+'\')">'+esc(c.name)+'</button>').join('');
+}
+
+function selectCam(sfx){
+  camSuffix=sfx;
+  allFiles=everyFile.filter(f=>suffixOf(f)===camSuffix);
+  renderCams();
+  if(currentDate) renderThumbs(currentDate);
 }
 
 function renderThumbs(ds){
@@ -128,7 +153,9 @@ function showImg(f){
   const y=f.substring(0,4),mo=f.substring(4,6),d=f.substring(6,8);
   const h=f.substring(9,11),mi=f.substring(11,13);
   const label = mi!=='00' ? ' (手動撮影)' : ' (自動撮影)';
-  document.getElementById('img-time').textContent=y+'/'+mo+'/'+d+' '+h+':'+mi+label;
+  const cam=cams.find(c=>(c.suffix||'')===suffixOf(f));
+  const camLabel=cams.length>1&&cam?' '+cam.name:'';
+  document.getElementById('img-time').textContent=y+'/'+mo+'/'+d+' '+h+':'+mi+camLabel+label;
   document.querySelectorAll('.thumb').forEach(t=>t.classList.remove('active'));
   event&&event.currentTarget&&event.currentTarget.classList.add('active');
 }
@@ -192,12 +219,16 @@ function initSelectors(files){
   sd.innerHTML=dayNums.map(d=>'<option value="'+d+'">'+d+'日</option>').join('');
 }
 
-fetch('images/')
-  .then(r=>r.text())
-  .then(html=>{
-    allFiles=[...html.matchAll(/href="(\d{8}_\d{4}\.jpg)"/g)]
+Promise.all([
+  fetch('images/').then(r=>r.text()),
+  fetch('cameras.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null),
+]).then(([html,list])=>{
+    if(Array.isArray(list)&&list.length) cams=list;
+    everyFile=[...html.matchAll(/href="(\d{8}_\d{4}(?:_\d+)?\.jpg)"/g)]
       .map(m=>m[1]).sort();
-    initSelectors(allFiles);
+    allFiles=everyFile.filter(f=>suffixOf(f)===camSuffix);
+    renderCams();
+    initSelectors(everyFile);
     const today=dateStr(new Date());
     setDate(today);
     let done=null;

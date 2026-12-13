@@ -18,6 +18,7 @@ MESSAGES  = {
     "ok": "撮影しました",
     "upload_pending": "撮影しましたが転送に失敗しました（自動で再送します）",
     "failed": "撮影に失敗しました（カメラが応答しません）",
+    "partial": "撮影しましたが、一部のカメラが応答しません",
 }
 os.makedirs(RETRY_DIR, exist_ok=True)
 
@@ -49,8 +50,8 @@ if not r or r.stdout.strip() != "yes":
     sys.exit(0)
 
 print("トリガー検出 → 撮影開始")
-rc = subprocess.run([sys.executable, os.path.join(BASE_DIR, "capture.py")]).returncode
-status = {0: "ok", 2: "upload_pending"}.get(rc, "failed")
+rc = subprocess.run([sys.executable, os.path.join(BASE_DIR, "capture.py"), "--all"]).returncode
+status = {0: "ok", 2: "upload_pending", 3: "partial"}.get(rc, "failed")
 result = {"status": status, "message": MESSAGES[status], "finished_ts": int(time.time())}
 ssh(f"cat > {RESULT}", data=json.dumps(result, ensure_ascii=False))  # trigger を消す前に結果を書く
 ssh(f"rm -f {config.CONOHA_TRIGGER}")

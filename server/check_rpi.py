@@ -5,13 +5,15 @@
 予定時刻から GRACE_MIN 分過ぎても届かなかった回数が MISS_THRESHOLD 回に
 なったら停止アラートを1回送る。画像が届き始めたら復旧を通知する。
 夜間は撮影予定が無いので、朝4時に前日20時の画像を見て誤報することはない。
+2 台目からのカメラ（cameras.json）も、それぞれの撮る時刻で同じように見張る。
+ただし 1 台目が止まっているとき（Pi や回線が止まっている）は、2 台目からは知らせない。
 
   check_rpi.py         通常の監視
   check_rpi.py --test  テストメールを送る（設定確認用）
 """
 import glob, json, os, re, sys
 from datetime import datetime, timedelta
-import line_api, mailer
+import camlist, line_api, mailer
 
 IMAGE_DIR = "/var/www/html/solar/images"
 STATE = os.path.expanduser("~/check_rpi_state.json")
@@ -36,13 +38,14 @@ def latest_image(image_dir=IMAGE_DIR):
     return f"{name}.jpg", datetime.strptime(name, "%Y%m%d_%H%M")
 
 
-def missed_slots(last, now):
+def missed_slots(last, now, hours=None):
     """last より後で、届いているはずなのに届いていない撮影予定の回数。"""
+    hours = set(hours) if hours else set(range(START_HOUR, END_HOUR + 1))
     t = last.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
     deadline = now - timedelta(minutes=GRACE_MIN)
     missed = 0
     while t <= deadline and missed < 1000:
-        if START_HOUR <= t.hour <= END_HOUR:
+        if t.hour in hours:
             missed += 1
         t += timedelta(hours=1)
     return missed
@@ -92,9 +95,58 @@ def main(now=None):
         if line_api.configured():
             line_api.send(f"[復旧] 監視カメラ撮影再開 {now:%m/%d %H:%M}\n最新画像 {name}\n{SITE}")
         if mailer.send(f"[復旧] 監視カメラ撮影再開 {now:%Y/%m/%d %H:%M}", body):
-            state = {}
+            state = {"cams": state.get("cams", {})}   # 2 台目からの状態は残す
             log("復旧通知送信")
+    check_other_cameras(now, state)
     save_state(state)
+
+
+def missed_with_pi_alive(last, now, hours, image_dir=IMAGE_DIR):
+    """2 台目から用: last より後の撮る予定のうち、1 台目は撮れているのに届いていない回数
+    （Pi や回線ごと止まっていた時間は数えない。それは 1 台目の見張りが知らせる）。"""
+    t = last.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+    deadline = now - timedelta(minutes=GRACE_MIN)
+    missed = 0
+    while t <= deadline and missed < 1000:
+        if t.hour in hours and os.path.exists(f"{image_dir}/{t:%Y%m%d_%H}00.jpg"):
+            missed += 1
+        t += timedelta(hours=1)
+    return missed
+
+
+def check_other_cameras(now, state, image_dir=IMAGE_DIR, cams=None):
+    """2 台目からのカメラ。1 台目が止まっているあいだは知らせない（Pi ごと止まっているため）。"""
+    cams = [c for c in (cams or camlist.load()) if c["id"] != 1]
+    st = state.setdefault("cams", {})
+    for key in [k for k in st if k not in {str(c["id"]) for c in cams}]:
+        del st[key]                                  # 一覧から外したカメラ
+    for c in cams:
+        key, cs = str(c["id"]), st.setdefault(str(c["id"]), {})
+        names = camlist.files(c, image_dir=image_dir)
+        if not names:
+            cs.setdefault("since", f"{now:%Y-%m-%d %H:%M}")   # 付けたばかり: この時刻から数える
+            last = datetime.strptime(cs["since"], "%Y-%m-%d %H:%M")
+        else:
+            last = datetime.strptime(names[-1][:13], "%Y%m%d_%H%M")
+        missed = missed_with_pi_alive(last, now, c["hours"], image_dir)
+        label = f"カメラ{c['id']}（{c['name']}）"
+        if missed >= MISS_THRESHOLD and not cs.get("alerted") and not state.get("alerted"):
+            msg = f"最新画像 {names[-1] if names else 'なし'}・未着 {missed} 回"
+            if line_api.configured():
+                line_api.send(f"[緊急] {label}停止の可能性 {now:%m/%d %H:%M}\n{msg}\n{SITE}")
+            if mailer.send(f"[緊急] {label}停止の可能性 {now:%Y/%m/%d %H:%M}",
+                           f"{label}の写真が届いていません。\n{msg}\n"
+                           f"ほかのカメラは撮れているので、このカメラの電源（PoE）・LAN・IP アドレスを確認してください。\n"
+                           f"Pi で python3 ~/solar/cameras.py と ~/solar/status.sh を実行すると、届くか確認できます。\n{SITE}"):
+                cs.update(alerted=True, alerted_at=f"{now:%Y-%m-%d %H:%M}")
+                log(f"{label} 停止アラート送信")
+        elif missed < MISS_THRESHOLD and cs.get("alerted"):
+            if line_api.configured():
+                line_api.send(f"[復旧] {label}撮影再開 {now:%m/%d %H:%M}\n最新画像 {names[-1]}\n{SITE}")
+            if mailer.send(f"[復旧] {label}撮影再開 {now:%Y/%m/%d %H:%M}",
+                           f"{label}の撮影が再開しました。\n最新画像：{names[-1]}\n{SITE}"):
+                cs.clear()
+                log(f"{label} 復旧通知送信")
 
 
 if __name__ == "__main__":

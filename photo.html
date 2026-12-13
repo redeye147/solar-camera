@@ -17,11 +17,18 @@ a{color:#7af;font-size:13px;text-decoration:none;display:inline-block;margin-top
 <a href="/">カメラのページへ →</a>
 <script>
 // LINE の日報のリンクから開く写真のページ（例: photo.html?f=20261204_1200.jpg）
+// 2 台目からのカメラは 20261204_1200_2.jpg のように番号が付く
 const f=new URLSearchParams(location.search).get('f')||'';
-if(/^\d{8}_\d{4}\.jpg$/.test(f)){
+const m=f.match(/^\d{8}_\d{4}(_\d+)?\.jpg$/);
+if(m){
   document.getElementById('p').src='images/'+f;
-  document.getElementById('t').textContent=
-    `${+f.slice(4,6)}/${+f.slice(6,8)} ${f.slice(9,11)}:${f.slice(11,13)} の写真`;
+  const t=document.getElementById('t');
+  t.textContent=`${+f.slice(4,6)}/${+f.slice(6,8)} ${f.slice(9,11)}:${f.slice(11,13)} の写真`;
+  fetch('cameras.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null).then(cams=>{
+    if(!Array.isArray(cams)||cams.length<2) return;
+    const c=cams.find(c=>(c.suffix||'')===(m[1]||''));
+    if(c) t.textContent+=`（${c.name}）`;
+  });
 }else{
   document.getElementById('t').textContent='写真が指定されていません';
   document.getElementById('p').remove();

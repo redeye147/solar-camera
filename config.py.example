@@ -13,6 +13,15 @@ CAMERA_PORT = 554
 CAMERA_PATH = "h264Preview_01_sub"  # カメラ機種により異なる
 RTSP_URL = f"rtsp://{CAMERA_USER}:{CAMERA_PASS}@{CAMERA_HOST}:{CAMERA_PORT}/{CAMERA_PATH}"
 
+# --- 2 台目からのカメラ（省略可。無ければ上の 1 台だけ） ---
+# 書いたときは 1 台目もここに書く。user / password / port / path は省略すると上の値を使う。
+# hours は撮る時刻（省略すると 4〜20 時の毎時）。SIM の通信量を抑えたいカメラは少なめに。
+# 「今すぐ撮影」は全部のカメラを撮る。確認: python3 cameras.py
+# CAMERAS = [
+#     {"name": "全体", "host": "192.168.1.10"},
+#     {"name": "西側", "host": "192.168.1.11", "hours": [10, 13, 15]},
+# ]
+
 # --- ConoHa VPS（画像配信サーバー） ---
 CONOHA_HOST = "xxx.xxx.xxx.xxx"      # ConoHa VPSのIPアドレス
 CONOHA_USER = "your_user"            # SSH/SCP用ユーザー名
