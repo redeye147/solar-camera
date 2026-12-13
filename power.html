@@ -61,6 +61,7 @@ th:first-child,td:first-child{text-align:left;}
   <div class="card">
     <h2>年ごとの発電量（同じ期間で比較）</h2>
     <p class="sub" id="sub2"></p>
+    <div class="legend" id="lg2"></div>
     <div class="chart" id="c2"></div>
   </div>
 
@@ -129,7 +130,7 @@ function bars(box,cats,series,opt={}){
         for(let k=0;k<seg.length-1;k++){const p0=seg[k-1]||seg[k],p1=seg[k],p2=seg[k+1],p3=seg[k+2]||p2,t=0.18;
           d+=`C${p1[0]+(p2[0]-p0[0])*t},${p1[1]+(p2[1]-p0[1])*t} ${p2[0]-(p3[0]-p1[0])*t},${p2[1]-(p3[1]-p1[1])*t} ${p2[0]},${p2[1]}`;}
         el('path',{d,fill:'none',stroke:ln.color,'stroke-width':2.5,'stroke-linejoin':'round','stroke-linecap':'round'},svg);}
-      seg.forEach(q=>el('circle',{cx:q[0],cy:q[1],r:3,fill:ln.color,stroke:css('--card'),'stroke-width':1.5},svg));seg=[];};
+      if(!ln.noDots)seg.forEach(q=>el('circle',{cx:q[0],cy:q[1],r:3,fill:ln.color,stroke:css('--card'),'stroke-width':1.5},svg));seg=[];};
     pts.forEach(q=>{if(q)seg.push(q);else draw();});draw();
   });
   labels.forEach(([x,y,txt])=>{const t=el('text',{x,y,'text-anchor':'middle'},svg);t.textContent=txt;
@@ -185,10 +186,13 @@ function render(){
     :'この年はデータがそろった月がありません。';
   const tv=yrs.map(tot), pastT=yrs.filter(y=>y<Y).map(tot);
   const avgT=pastT.length?pastT.reduce((a,b)=>a+b)/pastT.length:null;
+  document.getElementById('lg2').innerHTML=
+    `<span style="--c:${cThis}">${Y}年</span><span style="--c:${cPast}">ほかの年</span>`
+    +(avgT?`<span class="ln" style="--c:${cAvg}">過去平均（${fmt(avgT)} kWh）</span>`:'');
   bars(document.getElementById('c2'),yrs.map(y=>String(y).slice(2)+'年'),[
     {name:'合計',color:cPast,values:tv,colors:yrs.map(y=>y===Y?cThis:cPast),
      label:yrs.map(y=>y===Y&&avgT?pctTxt(pct(tot(y),avgT)):'')},
-  ],{h:220,tip:i=>`<b>${yrs[i]}年 ${spanTxt}</b><br>${fmt(tv[i])} kWh`
+  ],{h:240,maxBar:40,lines:avgT?[{color:cAvg,values:yrs.map(()=>avgT),noDots:true}]:[],tip:i=>`<b>${yrs[i]}年 ${spanTxt}</b><br>${fmt(tv[i])} kWh`
       +(avgT?`<br>過去平均との差: ${pctTxt(pct(tv[i],avgT))}`:'')});
 
   // PCS ごと
