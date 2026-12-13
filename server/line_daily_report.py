@@ -4,9 +4,8 @@
 ~/.solar_line.conf があれば ConoHa から LINE へ直接送る（line_api.py）。無ければ
 件名「[日報] 府馬_太陽光発電所」のメールを自分宛てに送る。
 
-LINE は短いカード（Flex Message）1 通にする:
+LINE は短い文章 1 通にする（リンクは付けない。写真・詳細はトーク画面下のメニューから開く）:
   発電量（12月平均の何%）・天気（絵文字と気温・降水）・今月・PCS と回線・⚠️（あるときだけ）
-  ボタン「📷 12時の写真」（photo.html）と「詳細」（report.html?d=YYYYMMDD）
 詳細（PCS ごとの発電量と比・見込み発電量・天気・計算の内訳・写真）は
 /var/www/html/solar/reports/YYYYMMDD.json に書き、report.html で表示する。
 
@@ -436,25 +435,6 @@ def detail_url(today):
     return f"{SITE}/report.html?d={today:%Y%m%d}"
 
 
-def flex_message(subject, lines, pics, today, alert):
-    """LINE の短いカード（Flex Message）。下に「📷 写真」と「詳細」のボタン。"""
-    body = [{"type": "text", "text": subject, "weight": "bold", "size": "sm",
-             "color": "#c0392b" if alert else "#555555"}]
-    body += [{"type": "text", "text": l, "size": "sm", "wrap": True, "color": "#222222"} for l in lines]
-    buttons = [{"type": "button", "style": "secondary", "height": "sm",
-                "action": {"type": "uri", "label": f"📷 {p['label']}"[:20], "uri": p["url"]}}
-               for p in pics]
-    buttons.append({"type": "button", "style": "primary", "height": "sm", "color": "#e76624",
-                    "action": {"type": "uri", "label": "詳細", "uri": detail_url(today)}})
-    return {"type": "flex", "altText": (subject + " " + (lines[0] if lines else ""))[:400],
-            "contents": {"type": "bubble", "size": "kilo",
-                         "body": {"type": "box", "layout": "vertical", "spacing": "xs",
-                                  "paddingAll": "14px", "contents": body},
-                         "footer": {"type": "box", "spacing": "sm", "paddingAll": "10px",
-                                    "layout": "horizontal" if len(buttons) <= 2 else "vertical",
-                                    "contents": buttons}}}
-
-
 def build(today, info=None):
     """日報を作る。(件名, LINE の短い行, 詳細) を返す。"""
     info = {} if info is None else info
@@ -510,11 +490,12 @@ def save_report(report, out_dir=None):
     return path
 
 
-def text_body(short, report, today):
-    """メールや確認用の文面（LINE のカードと同じ内容＋リンク）。"""
+def text_body(short, report, today, links=False):
+    """LINE の文面。links=True（メールで送るとき）は写真と詳細のリンクも付ける。"""
     lines = list(short)
-    lines += [f"📷 {p['label']} {p['url']}" for p in report["photos"]]
-    lines.append(f"📄 詳細 {detail_url(today)}")
+    if links:
+        lines += [f"📷 {p['label']} {p['url']}" for p in report["photos"]]
+        lines.append(f"📄 詳細 {detail_url(today)}")
     return "\n".join(lines)
 
 
@@ -537,12 +518,10 @@ def main():
         return
     # ConoHa から LINE へ直接（~/.solar_line.conf があるとき）。無ければメールで送る
     if line_api.configured():
-        ok = line_api.send_messages([flex_message(subject, short, report["photos"], today, report["alert"])])
-        if not ok:   # カードを送れなければ、文章で送り直す
-            ok = line_api.send(f"{subject}\n{body}")
+        ok = line_api.send(f"{subject}\n{body}")
     else:
         import mailer
-        ok = mailer.send(subject, body)
+        ok = mailer.send(subject, text_body(short, report, today, links=True))
     print("送信成功" if ok else "送信失敗")
 
 
