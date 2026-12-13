@@ -50,6 +50,7 @@
 | `index.html` | カメラ画像閲覧UI（日次・サムネイル・手動撮影） |
 | `monthly.html` | 月次サマリー閲覧UI |
 | `photo.html` | 1枚の写真を開くページ（LINE 日報の写真のリンク先。`photo.html?f=YYYYMMDD_HHMM.jpg`） |
+| `report.html` | 日報の詳細ページ（LINE 日報の「詳細」ボタンの先。`report.html?d=YYYYMMDD`、データは `reports/YYYYMMDD.json`） |
 | `power.html` | 発電量グラフ（月ごとに今年・去年・過去平均を比べる棒グラフ、年ごとの同期間比較、PCS ごと）。データは ConoHa の `power_monthly.json` |
 | `config.py.example` | 設定テンプレート（カメラIP/パスワード等） |
 | `status.sh` | solarcam と ConoHa の状態を一覧表示 |

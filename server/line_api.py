@@ -35,12 +35,17 @@ def configured():
 
 def send(text):
     """LINE へ文章を1通送る。送れたら True。失敗時は理由を表示して False。"""
+    return send_messages([{"type": "text", "text": text[:MAX_TEXT]}])
+
+
+def send_messages(msgs):
+    """LINE へメッセージ（文章・Flex など、5 つまで）を送る。送れたら True。"""
     c = _conf()
     if not c:
         print(f"LINE の設定がありません（{CONF}）")
         return False
     to = [u for u in c.get("to") or [] if u]
-    msgs = [{"type": "text", "text": text[:MAX_TEXT]}]
+    msgs = msgs[:5]
     if not to:
         path, payload = "broadcast", {"messages": msgs}
     elif len(to) == 1:

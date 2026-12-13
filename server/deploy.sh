@@ -1,6 +1,6 @@
 #!/bin/bash
 # Raspberry Pi から ConoHa へサーバー側スクリプト（server/）と閲覧サイトの画面
-# （index.html / monthly.html / power.html / photo.html）を配置する。
+# （index.html / monthly.html / power.html / photo.html / report.html）を配置する。
 #   cd ~/solar && server/deploy.sh
 # - 初回のみ、既存の daily_report.py から Gmail 認証情報を取り出して
 #   ~/.solar_mail.conf (chmod 600) を作る（パスワードは表示しない）
@@ -43,7 +43,7 @@ REMOTE
 scp "${SSH_OPTS[@]}" server/mailer.py server/check_rpi.py server/daily_report.py \
     server/mieloop.py server/line_daily_report.py server/mieloop_archive.py \
     server/line_monthly_report.py server/line_api.py server/pcs_watch.py server/camlist.py "$H":
-scp "${SSH_OPTS[@]}" index.html monthly.html power.html photo.html "$H:$W/"   # 閲覧サイトの画面
+scp "${SSH_OPTS[@]}" index.html monthly.html power.html photo.html report.html "$H:$W/"   # 閲覧サイトの画面
 # LINE 日報と異常ログのメールを毎日 20:05 に送る（20:00 の写真が届いてから）。
 # みえるーぷのデータの保存（20:15）と月報（毎月1日 20:05）の行も無ければ追加する。
 # LINE 日報の行が無ければ追加し、両方の時刻を 20:05 にそろえる（何度実行しても同じ結果）

@@ -2,11 +2,16 @@
 """LINE 用の日報メール（ConoHa の cron: 5 20 * * *）。
 
 ~/.solar_line.conf があれば ConoHa から LINE へ直接送る（line_api.py）。無ければ
-件名「[日報] 太陽光発電所 …」のメールを自分宛てに送り、Gmail の GAS が LINE に転送する。写真はプレビューせず、リンク（photo.html）だけを載せる
-（GAS は「PHOTO: URL」の行を写真として送るため、その形にはしない）。
+件名「[日報] 太陽光発電所」のメールを自分宛てに送る。
 
-  line_daily_report.py            日報を送る
-  line_daily_report.py --dry-run  送らずに本文を表示する（確認用）
+LINE は短いカード（Flex Message）1 通にする:
+  発電量（12月平均の何%）・天気（絵文字と気温・降水）・今月・PCS と回線・⚠️（あるときだけ）
+  ボタン「📷 12時の写真」（photo.html）と「詳細」（report.html?d=YYYYMMDD）
+詳細（PCS ごとの発電量と比・見込み発電量・天気・計算の内訳・写真）は
+/var/www/html/solar/reports/YYYYMMDD.json に書き、report.html で表示する。
+
+  line_daily_report.py            日報を送る（詳細ページも作る）
+  line_daily_report.py --dry-run  送らずに本文と詳細を表示する（詳細ページは作る）
 
 天気（1行目）:
   Open-Meteo（無料・登録不要）から、府馬付近（WEATHER_LAT/LON、地区の中心あたり）の
@@ -36,6 +41,9 @@ import camlist, line_api
 
 SITE = "https://solar.redeye-lab.com"
 IMAGE_DIR = "/var/www/html/solar/images"
+REPORT_DIR = "/var/www/html/solar/reports"          # 詳細ページ（report.html）のデータ
+MONTHLY_JSON = "/var/www/html/solar/power_monthly.json"   # 月ごとの発電量（mieloop_archive.py が作る）
+MONTH_AVG_MISSING = 3                 # 平均に使う月 = データの欠けがこの日数以下の月
 ALERT_FILE = "/var/www/html/solar/network_alert.txt"
 ALERT_ARCHIVE = os.path.expanduser("~/archive/network_alert.log")
 RPI_STATE = os.path.expanduser("~/check_rpi_state.json")
@@ -100,8 +108,8 @@ def fetch_weather(today):
             "tmin": dy["temperature_2m_min"][0], "rain": dy["precipitation_sum"][0]}
 
 
-def weather_line(w):
-    """天気の行（例: ☀ 晴れ 14℃/2℃・降水 0mm）。"""
+def weather_line(w, icon_only=False):
+    """天気の行（例: ☀ 晴れ 14℃/2℃・降水 0mm）。icon_only なら天気の言葉を省く（☀ 14℃/2℃・降水 0mm）。"""
     name, icon = wmo(w["code"])
     if not name:
         return None
@@ -113,7 +121,25 @@ def weather_line(w):
     if w["tmax"] is not None and w["tmin"] is not None:
         parts.append(f"{w['tmax']:.0f}℃/{w['tmin']:.0f}℃")   # 最高/最低
     parts.append(f"降水 {rain:.0f}mm")
-    return f"{icon} {name} " + "・".join(parts)
+    return f"{icon} " + ("" if icon_only else f"{name} ") + "・".join(parts)
+
+
+def month_avg_pct(today, kwh, path=None):
+    """今日の発電量が、過去の年の同じ月の 1 日平均の何 % か（(%, 平均kWh, 年数)）。無ければ None。"""
+    try:
+        with open(path or MONTHLY_JSON) as f:
+            months = json.load(f)["months"]
+    except (OSError, ValueError, KeyError):
+        return None
+    tot = days = n = 0
+    for k, v in months.items():
+        if (k[5:7] == f"{today.month:02d}" and int(k[:4]) < today.year and v.get("days")
+                and v["days"] >= v.get("mdays", 31) - MONTH_AVG_MISSING):
+            tot += v["kwh"]; days += v["days"]; n += 1
+    if not days or not tot:
+        return None
+    avg = tot / days
+    return kwh / avg * 100, avg, n
 
 
 def efficiency_streak(hist, today):
@@ -297,6 +323,8 @@ def solar_section(today, warnings, info=None):
     # 1行目: 今日の発電量・金額・日射量からの見込みに対する実績
     if t and t["kwh"] is not None:
         head = f"⚡ {t['kwh']:.1f}kWh（{yen(t['yen'])}）"
+        if info is not None:
+            info["today_kwh"], info["today_yen"] = t["kwh"], t["yen"]
         exp = expected_kwh(hist, today, t["irr"])
         if exp and exp[0] > 0:
             head += f" 見込み {exp[0]:.0f}kWh の {t['kwh'] / exp[0]:.0%}"
@@ -388,8 +416,8 @@ def pick_photo(names):
     return min(timed, key=lambda n: (abs(int(n[9:11]) - 12), n))
 
 
-def photo_lines(today, names):
-    """📷 の行。カメラが 1 台なら今までどおり 1 行、2 台目からは名前付きで 1 台 1 行。"""
+def photos(today, names):
+    """各カメラの、12 時にいちばん近い写真。[{"label", "file", "url"}]（カメラが 1 台なら「12時の写真」）。"""
     cams = camlist.load()
     out = []
     for c in cams:
@@ -397,53 +425,125 @@ def photo_lines(today, names):
         pick = pick_photo(files)
         if not pick:
             continue
-        # 画像そのものの URL だと LINE が写真を大きくプレビューするので、写真を開くだけの
-        # ページ（photo.html）へのリンクにする。押すとその写真が開く
+        # 画像そのものの URL だと LINE が写真をプレビューするので、写真を開くだけのページにする
         when = f"{int(pick[9:11])}時" if pick[11:13] == "00" else f"{int(pick[9:11])}:{pick[11:13]}"
         label = f"{when}の写真" if len(cams) == 1 else f"{c['name']} {when}"
-        out.append(f"📷 {label} {SITE}/photo.html?f={pick}")
+        out.append({"label": label, "file": pick, "url": f"{SITE}/photo.html?f={pick}"})
     return out
 
 
+def detail_url(today):
+    return f"{SITE}/report.html?d={today:%Y%m%d}"
+
+
+def flex_message(subject, lines, pics, today, alert):
+    """LINE の短いカード（Flex Message）。下に「📷 写真」と「詳細」のボタン。"""
+    body = [{"type": "text", "text": subject, "weight": "bold", "size": "sm",
+             "color": "#c0392b" if alert else "#555555"}]
+    body += [{"type": "text", "text": l, "size": "sm", "wrap": True, "color": "#222222"} for l in lines]
+    buttons = [{"type": "button", "style": "secondary", "height": "sm",
+                "action": {"type": "uri", "label": f"📷 {p['label']}"[:20], "uri": p["url"]}}
+               for p in pics]
+    buttons.append({"type": "button", "style": "primary", "height": "sm", "color": "#e76624",
+                    "action": {"type": "uri", "label": "詳細", "uri": detail_url(today)}})
+    return {"type": "flex", "altText": (subject + " " + (lines[0] if lines else ""))[:400],
+            "contents": {"type": "bubble", "size": "kilo",
+                         "body": {"type": "box", "layout": "vertical", "spacing": "xs",
+                                  "paddingAll": "14px", "contents": body},
+                         "footer": {"type": "box", "spacing": "sm", "paddingAll": "10px",
+                                    "layout": "horizontal" if len(buttons) <= 2 else "vertical",
+                                    "contents": buttons}}}
+
+
 def build(today, info=None):
+    """日報を作る。(件名, LINE の短い行, 詳細) を返す。"""
     info = {} if info is None else info
     warnings = []
-    lines, pcs_known = solar_section(today, warnings, info)
+    detail, pcs_known = solar_section(today, warnings, info)
+    w = None
     try:
-        wl = weather_line(fetch_weather(today) or {"code": None})
+        w = fetch_weather(today)
     except Exception as e:
-        wl = None
         info["weather"] = f"天気: 取得できず（{type(e).__name__}）"
-    if wl:   # 発電量の行のあと（今月の行の前）に置く
-        at = next((i for i, l in enumerate(lines) if l.startswith("📅")), len(lines))
-        lines.insert(at, wl)
+    wl = weather_line(w) if w else None
+    if wl:   # 詳細: 発電量の行のあと（今月の行の前）に置く
+        at = next((i for i, l in enumerate(detail) if l.startswith("📅")), len(detail))
+        detail.insert(at, wl)
     sys_lines, names = system_section(today, warnings, pcs_known, info.get("pcs_compared", False))
-    body = "\n".join(lines + sys_lines)
-    if warnings:
-        body += "\n" + "\n".join(warnings)
-    # 「PHOTO:」で始めると GAS が写真として送るので、ふつうのリンクの行にする
-    for line in photo_lines(today, names):
-        body += f"\n{line}"
+
+    # LINE の短い行: 発電量（今月の平均との比）・天気（絵文字だけ）・今月・PCS と回線・⚠️
+    short = []
+    if "today_kwh" in info:
+        head = f"⚡ {info['today_kwh']:.1f}kWh（{yen(info['today_yen'])}）"
+        pct = month_avg_pct(today, info["today_kwh"])
+        if pct:
+            head += f" {today.month}月平均の {pct[0]:.0f}%"
+            info["month_avg"] = (f"{today.month}月平均: 1日 {pct[1]:.1f}kWh"
+                                 f"（過去 {pct[2]} 年の{today.month}月）")
+        short.append(head)
+    else:
+        short.append(detail[0])
+    wi = weather_line(w, icon_only=True) if w else None
+    if wi:
+        short.append(wi)
+    short += [l for l in detail if l.startswith("📅")] + sys_lines + warnings
+
     tag = "[日報][要確認]" if warnings else "[日報]"
     subject = f"{tag} 太陽光発電所"   # 日付は入れない（LINE 側で日付が重複するため）
-    return subject, body
+    notes = [info[k] for k in ("month_avg", "fit", "weather", "pcs_hist") if k in info]
+    report = {"date": today.isoformat(), "title": subject, "alert": bool(warnings),
+              "summary": short, "detail": detail + sys_lines + warnings,
+              "photos": photos(today, names), "notes": notes,
+              "updated": datetime.now().strftime("%Y-%m-%d %H:%M")}
+    return subject, short, report
+
+
+def save_report(report, out_dir=None):
+    """詳細ページ（report.html）用の JSON を書く。"""
+    out_dir = out_dir or REPORT_DIR
+    os.makedirs(out_dir, exist_ok=True)
+    path = os.path.join(out_dir, report["date"].replace("-", "") + ".json")
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(report, f, ensure_ascii=False)
+    os.replace(tmp, path)
+    return path
+
+
+def text_body(short, report, today):
+    """メールや確認用の文面（LINE のカードと同じ内容＋リンク）。"""
+    lines = list(short)
+    lines += [f"📷 {p['label']} {p['url']}" for p in report["photos"]]
+    lines.append(f"📄 詳細 {detail_url(today)}")
+    return "\n".join(lines)
 
 
 def main():
     info = {}
-    subject, body = build(date.today(), info)
+    today = date.today()
+    subject, short, report = build(today, info)
+    try:
+        save_report(report)
+    except OSError as e:
+        print(f"詳細ページを作れません: {e}")
+    body = text_body(short, report, today)
     if "--dry-run" in sys.argv:
-        print(subject); print(); print(body)
+        print(subject); print(body)
+        print("\n--- 詳細ページ（report.html）---")
+        print("\n".join(report["detail"]))
         print("\n--- 確認用（送信されません）---")
-        print(info.get("fit", "見込みの計算: データ不足で出せません"))
-        if "weather" in info:
-            print(info["weather"])
+        print("\n".join(report["notes"]) or "（なし）")
         print("PCS ごとの比較: " + ("できた" if info.get("pcs_compared") else "できなかった（PCS別のデータなし）"))
-        if "pcs_hist" in info:
-            print(info["pcs_hist"])
         return
-    # ConoHa から LINE へ直接（~/.solar_line.conf があるとき）。無ければメールで送り GAS が転送する
-    print("送信成功" if line_api.notify(subject, body) else "送信失敗")
+    # ConoHa から LINE へ直接（~/.solar_line.conf があるとき）。無ければメールで送る
+    if line_api.configured():
+        ok = line_api.send_messages([flex_message(subject, short, report["photos"], today, report["alert"])])
+        if not ok:   # カードを送れなければ、文章で送り直す
+            ok = line_api.send(f"{subject}\n{body}")
+    else:
+        import mailer
+        ok = mailer.send(subject, body)
+    print("送信成功" if ok else "送信失敗")
 
 
 if __name__ == "__main__":
