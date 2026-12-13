@@ -14,11 +14,16 @@ a{color:#7af;font-size:13px;text-decoration:none;display:inline-block;margin-top
 <body>
 <h1 id="t">写真</h1>
 <img id="p" alt="監視カメラの写真">
-<a href="/">カメラのページへ →</a>
+<a href="/">カメラのページへ →</a> <a href="report.html" style="margin-left:14px">今日の詳細 →</a>
 <script>
 // LINE の日報のリンクから開く写真のページ（例: photo.html?f=20261204_1200.jpg）
 // 2 台目からのカメラは 20261204_1200_2.jpg のように番号が付く
-const f=new URLSearchParams(location.search).get('f')||'';
+// f が無いとき（LINE のメニュー「最新の写真」）は、1 台目のカメラのいちばん新しい写真を出す
+const f0=new URLSearchParams(location.search).get('f')||'';
+(f0?Promise.resolve(f0):fetch('images/',{cache:'no-store'}).then(r=>r.text()).then(h=>
+  [...h.matchAll(/href="(\d{8}_\d{4}\.jpg)"/g)].map(x=>x[1]).sort().pop()||'').catch(()=>''))
+.then(show);
+function show(f){
 const m=f.match(/^\d{8}_\d{4}(_\d+)?\.jpg$/);
 if(m){
   document.getElementById('p').src='images/'+f;
@@ -32,6 +37,7 @@ if(m){
 }else{
   document.getElementById('t').textContent='写真が指定されていません';
   document.getElementById('p').remove();
+}
 }
 </script>
 </body>
