@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>エラー履歴</title>
+<style>
+:root{--bg:#111;--card:#1a1a1a;--line:#333;--text:#eee;--text2:#9c9c9c;--warn:#ff9f5a;--ok:#6fcf7f;--link:#7af;}
+body{background:var(--bg);color:var(--text);font-family:sans-serif;margin:0;padding:16px;}
+.wrap{max-width:640px;margin:0 auto;}
+h1{font-size:1.1em;color:#aaa;margin:0 0 4px;text-align:center;font-weight:600;}
+.upd{font-size:12px;color:var(--text2);text-align:center;margin-bottom:10px;}
+.filters{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;margin-bottom:10px;}
+.filters button{background:#222;color:var(--text2);border:1px solid #444;border-radius:14px;padding:3px 10px;font-size:12px;cursor:pointer;}
+.filters button.on{background:#333;color:var(--text);border-color:#777;}
+.day{font-size:12px;color:var(--text2);margin:14px 0 4px;}
+.item{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--warn);border-radius:6px;padding:8px 10px;margin:6px 0;}
+.item.ok{border-left-color:var(--ok);}
+.item .h{display:flex;gap:8px;align-items:baseline;font-size:12px;color:var(--text2);}
+.item .k{background:#2a2a2a;border-radius:4px;padding:0 6px;color:var(--text);}
+.item .x{font-size:14px;line-height:1.6;margin-top:2px;overflow-wrap:anywhere;}
+.links{text-align:center;font-size:13px;margin-top:18px;}
+.links a{color:var(--link);text-decoration:none;margin:0 10px;}
+.msg{text-align:center;color:var(--text2);margin:40px 0;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>エラー履歴（直近30件）</h1>
+  <div class="upd" id="upd"></div>
+  <div class="filters" id="filters"></div>
+  <div id="list"><p class="msg">読み込み中…</p></div>
+  <div class="links"><a href="report.html">今日の詳細</a><a href="/">カメラのページ</a></div>
+</div>
+<script>
+// データは errors.json（ConoHa の errlog.py が毎時と、異常を知らせたときに作る）
+const W='日月火水木金土';
+let items=[], kind='すべて';
+const el=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e;};
+function render(){
+  const list=document.getElementById('list');list.textContent='';
+  const shown=items.filter(i=>kind==='すべて'||i.kind===kind);
+  if(!shown.length){list.appendChild(el('p','msg','エラーはありません'));return;}
+  let day='';
+  shown.forEach(i=>{
+    const d=i.t.slice(0,10);
+    if(d!==day){day=d;const dt=new Date(d+'T00:00:00');
+      list.appendChild(el('div','day',`${+d.slice(5,7)}/${+d.slice(8,10)}（${W[dt.getDay()]}）`));}
+    const box=el('div','item'+(i.ok?' ok':''));
+    const h=el('div','h');h.appendChild(el('span',null,i.t.slice(11,16)));h.appendChild(el('span','k',i.kind));
+    if(i.ok)h.appendChild(el('span',null,'✅ 復旧'));
+    box.appendChild(h);box.appendChild(el('div','x',i.text));list.appendChild(box);
+  });
+}
+fetch('errors.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.json();}).then(d=>{
+  items=d.items||[];
+  document.getElementById('upd').textContent=(d.updated||'')+' 更新';
+  const kinds=['すべて',...new Set(items.map(i=>i.kind))];
+  const f=document.getElementById('filters');
+  if(kinds.length>2)kinds.forEach(k=>{const b=el('button',k===kind?'on':null,k);
+    b.onclick=()=>{kind=k;[...f.children].forEach(c=>c.classList.toggle('on',c===b));render();};f.appendChild(b);});
+  render();
+}).catch(()=>{document.getElementById('list').innerHTML='<p class="msg">まだエラー履歴がありません（毎時作られます）</p>';});
+</script>
+</body>
+</html>

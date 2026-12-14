@@ -36,7 +36,7 @@ LINE は短い文章 1 通にする（リンクは付けない。写真・詳細
 import glob, json, os, re, statistics, sys, urllib.parse, urllib.request
 from collections import Counter
 from datetime import date, datetime, timedelta
-import camlist, line_api
+import camlist, errlog, line_api
 
 SITE = "https://solar.redeye-lab.com"
 IMAGE_DIR = "/var/www/html/solar/images"
@@ -517,6 +517,9 @@ def main():
         print("PCS ごとの比較: " + ("できた" if info.get("pcs_compared") else "できなかった（PCS別のデータなし）"))
         return
     # ConoHa から LINE へ直接（~/.solar_line.conf があるとき）。無ければメールで送る
+    for w in report["detail"]:                 # 撮影の欠けはエラー履歴にも残す（1 日 1 回）
+        if "撮影" in w and "欠け" in w:
+            errlog.record("撮影", w.lstrip("⚠️ "), once_per_day=True)
     if line_api.configured():
         ok = line_api.send(f"{subject}\n{body}")
     else:

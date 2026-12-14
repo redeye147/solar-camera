@@ -1,6 +1,6 @@
 #!/bin/bash
 # Raspberry Pi から ConoHa へサーバー側スクリプト（server/）と閲覧サイトの画面
-# （index.html / monthly.html / power.html / photo.html / report.html）を配置する。
+# （index.html / monthly.html / power.html / photo.html / report.html / errors.html）を配置する。
 #   cd ~/solar && server/deploy.sh
 # - 初回のみ、既存の daily_report.py から Gmail 認証情報を取り出して
 #   ~/.solar_mail.conf (chmod 600) を作る（パスワードは表示しない）
@@ -28,7 +28,7 @@ PY
 fi
 test -f .solar_mail.conf || { echo "~/.solar_mail.conf がありません（server/mail.conf.example 参照）"; exit 1; }
 b=backup_$(date +%Y%m%d_%H%M%S); mkdir -p "$b"
-for f in camlist.py mailer.py check_rpi.py daily_report.py mieloop.py line_daily_report.py line_monthly_report.py line_api.py pcs_watch.py; do
+for f in camlist.py errlog.py mailer.py check_rpi.py daily_report.py mieloop.py line_daily_report.py line_monthly_report.py line_api.py pcs_watch.py; do
   if [ -e "$f" ]; then cp -p "$f" "$b/"; rm -f "$f"; fi
 done
 echo "既存スクリプトの退避先: ~/$b"
@@ -43,8 +43,8 @@ REMOTE
 scp "${SSH_OPTS[@]}" server/mailer.py server/check_rpi.py server/daily_report.py \
     server/mieloop.py server/line_daily_report.py server/mieloop_archive.py \
     server/line_monthly_report.py server/line_api.py server/pcs_watch.py server/camlist.py \
-    server/richmenu.png "$H":
-scp "${SSH_OPTS[@]}" index.html monthly.html power.html photo.html report.html "$H:$W/"   # 閲覧サイトの画面
+    server/errlog.py server/richmenu.png "$H":
+scp "${SSH_OPTS[@]}" index.html monthly.html power.html photo.html report.html errors.html "$H:$W/"   # 閲覧サイトの画面
 # LINE 日報と異常ログのメールを毎日 20:05 に送る（20:00 の写真が届いてから）。
 # みえるーぷのデータの保存（20:15）と月報（毎月1日 20:05）の行も無ければ追加する。
 # LINE 日報の行が無ければ追加し、両方の時刻を 20:05 にそろえる（何度実行しても同じ結果）
