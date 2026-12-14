@@ -5,7 +5,7 @@
 件名「[日報] 府馬_太陽光発電所」のメールを自分宛てに送る。
 
 LINE は短い文章 1 通にする（リンクは付けない。写真・詳細はトーク画面下のメニューから開く）:
-  発電量（12月平均の何%）・天気（絵文字と気温・降水）・今月・PCS と回線・⚠️（あるときだけ）
+  発電量（12月平均から何%多い・少ないか。少ないときは △92% のように書く）・天気（絵文字と気温・降水）・今月・PCS と回線・⚠️（あるときだけ）
 詳細（PCS ごとの発電量と比・見込み発電量・天気・計算の内訳・写真）は
 /var/www/html/solar/reports/YYYYMMDD.json に書き、report.html で表示する。
 
@@ -457,7 +457,8 @@ def build(today, info=None):
         head = f"⚡ {info['today_kwh']:.1f}kWh（{yen(info['today_yen'])}）"
         pct = month_avg_pct(today, info["today_kwh"])
         if pct:
-            head += f" {today.month}月平均の {pct[0]:.0f}%"
+            diff = round(pct[0] - 100)                # 平均との差（減っていれば △）
+            head += f" {today.month}月平均から{'△' if diff < 0 else '+'}{abs(diff)}%"
             info["month_avg"] = (f"{today.month}月平均: 1日 {pct[1]:.1f}kWh"
                                  f"（過去 {pct[2]} 年の{today.month}月）")
         short.append(head)
