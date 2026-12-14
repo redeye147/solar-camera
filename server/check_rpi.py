@@ -13,7 +13,7 @@
 """
 import glob, json, os, re, sys
 from datetime import datetime, timedelta
-import camlist, line_api, mailer
+import camlist, errlog, line_api, mailer
 
 IMAGE_DIR = "/var/www/html/solar/images"
 STATE = os.path.expanduser("~/check_rpi_state.json")
@@ -86,6 +86,7 @@ def main(now=None):
         if mailer.send(f"[緊急] 監視カメラ停止の可能性 {now:%Y/%m/%d %H:%M}", body):
             state.update(alerted=True, alerted_at=f"{now:%Y-%m-%d %H:%M}")
             log("停止アラート送信")
+            errlog.record("撮影", f"監視カメラ停止の可能性（未着 {missed} 回）", when=now)
     elif missed < MISS_THRESHOLD and state.get("alerted"):
         body = (f"太陽光発電所 監視カメラ 撮影再開\n"
                 f"確認日時：{now:%Y/%m/%d %H:%M}\n\n"
@@ -97,8 +98,13 @@ def main(now=None):
         if mailer.send(f"[復旧] 監視カメラ撮影再開 {now:%Y/%m/%d %H:%M}", body):
             state = {"cams": state.get("cams", {})}   # 2 台目からの状態は残す
             log("復旧通知送信")
+            errlog.record("撮影", "監視カメラ撮影再開", ok=True, when=now)
     check_other_cameras(now, state)
     save_state(state)
+    try:
+        errlog.write()                        # エラー履歴のページ（Pi から届いた分を毎時反映）
+    except Exception as e:
+        log(f"エラー履歴を作れません: {type(e).__name__}")
 
 
 def missed_with_pi_alive(last, now, hours, image_dir=IMAGE_DIR):
@@ -140,6 +146,7 @@ def check_other_cameras(now, state, image_dir=IMAGE_DIR, cams=None):
                            f"Pi で python3 ~/solar/cameras.py と ~/solar/status.sh を実行すると、届くか確認できます。\n{SITE}"):
                 cs.update(alerted=True, alerted_at=f"{now:%Y-%m-%d %H:%M}")
                 log(f"{label} 停止アラート送信")
+                errlog.record("撮影", f"{label}停止の可能性（未着 {missed} 回）", when=now)
         elif missed < MISS_THRESHOLD and cs.get("alerted"):
             if line_api.configured():
                 line_api.send(f"[復旧] {label}撮影再開 {now:%m/%d %H:%M}\n最新画像 {names[-1]}\n{SITE}")
@@ -147,6 +154,7 @@ def check_other_cameras(now, state, image_dir=IMAGE_DIR, cams=None):
                            f"{label}の撮影が再開しました。\n最新画像：{names[-1]}\n{SITE}"):
                 cs.clear()
                 log(f"{label} 復旧通知送信")
+                errlog.record("撮影", f"{label}撮影再開", ok=True, when=now)
 
 
 if __name__ == "__main__":

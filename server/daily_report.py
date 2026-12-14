@@ -88,9 +88,11 @@ def main(now=None):
         body += summarize_alerts(alert, now)
     if traffic:
         body += f"{traffic}\n"
-    body += SITE
     # 自動更新の成功のお知らせだけなら異常扱いしない
     problem = any(l.strip() and "自動更新しました" not in l for l in alert.splitlines())
+    if problem:
+        body += f"エラー履歴（直近30件）: {SITE}/errors.html\n"
+    body += SITE
     subject = (f"[要確認] 監視カメラ 異常あり {today}" if problem
                else f"[監視カメラ] レポート {today}")
 

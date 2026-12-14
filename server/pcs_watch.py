@@ -12,9 +12,9 @@
   pcs_watch.py            見張る（cron 用）
   pcs_watch.py --dry-run  通知せず、警報と今日の PCS ごとの発電量・判定を表示する（確認用）
 """
-import json, os, sys
+import json, os, re, sys
 from datetime import date, datetime, timedelta
-import line_api, mailer
+import errlog, line_api, mailer
 
 STATE = os.path.expanduser("~/pcs_watch_state.json")
 ROUTINE_ALERT_CODES = {"0064"}       # 毎晩の DC入力不足電圧（日没）は知らせない
@@ -48,6 +48,9 @@ def notify(title, text, dry):
     line_api.notify(title, text, fallback_mail=True)
     if line_api.configured():
         mailer.send(title, text)               # LINE とは別に、記録としてメールにも残す
+    first = text.splitlines()[0].lstrip("⚠️✅ ") if text else ""
+    errlog.record("PCS", re.sub(r"^\[.*?\]\s*", "", title) + (f"：{first}" if first else ""),
+                  ok=title.startswith("[復旧]"))
 
 
 def check_alerts(m, s, now, dry):
