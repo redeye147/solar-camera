@@ -458,7 +458,8 @@ def build(today, info=None):
         pct = month_avg_pct(today, info["today_kwh"])
         if pct:
             diff = round(pct[0] - 100)                # 平均との差（減っていれば △）
-            head += f" {today.month}月平均から{'△' if diff < 0 else '+'}{abs(diff)}%"
+            sign = "△" if diff < 0 else "+" if diff > 0 else "±"
+            head += f" {today.month}月平均から{sign}{abs(diff)}%"
             info["month_avg"] = (f"{today.month}月平均: 1日 {pct[1]:.1f}kWh"
                                  f"（過去 {pct[2]} 年の{today.month}月）")
         short.append(head)
