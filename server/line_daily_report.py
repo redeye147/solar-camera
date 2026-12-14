@@ -119,7 +119,7 @@ def weather_line(w, icon_only=False):
     parts = []
     if w["tmax"] is not None and w["tmin"] is not None:
         parts.append(f"{w['tmax']:.0f}℃/{w['tmin']:.0f}℃")   # 最高/最低
-    parts.append(f"降水 {rain:.0f}mm")
+    parts.append(f"降水 {rain:.0f}mm/日")
     return f"{icon} " + ("" if icon_only else f"{name} ") + "・".join(parts)
 
 
