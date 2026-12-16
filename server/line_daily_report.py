@@ -291,8 +291,12 @@ def solar_section(today, warnings, info=None):
 
     by_date = {r["date"]: r for r in hist}
     t = by_date.get(today)
+    if info is not None:
+        info["hist"] = hist                  # 考察（insights）で使う
     month = [r for r in hist if r["date"].month == today.month and r["date"].year == today.year]
     mk = sum(r["kwh"] or 0 for r in month)
+    if info is not None:
+        info["month_kwh"] = mk
     my = sum(r["yen"] or 0 for r in month)
     lines = []
     # PCS ごとの発電量（直近30日分。平常の比と比べるため）
@@ -310,6 +314,8 @@ def solar_section(today, warnings, info=None):
                                    {r["date"]: r["irr"] for r in tot})
             except Exception:
                 pass                         # その年のデータが無い
+        if info is not None:
+            info["pcs_recent"] = recent
         pcs_today, pcs_warn, pcs_shown, pinfo = pcs_check(recent, past, today)
         if info is not None:
             info["pcs_hist"] = pinfo
@@ -327,6 +333,8 @@ def solar_section(today, warnings, info=None):
         exp = expected_kwh(hist, today, t["irr"])
         if exp and exp[0] > 0:
             head += f" 見込み {exp[0]:.0f}kWh の {t['kwh'] / exp[0]:.0%}"
+            if info is not None:
+                info["exp_kwh"] = exp[0]
             if info is not None:
                 info["fit"] = (f"見込みの計算: 日射量 {t['irr']:.0f}W/m²・直近{EXP_DAYS}日のうち"
                                f" {exp[2]} 日・決定係数 R²={exp[1]:.2f}")
@@ -454,6 +462,116 @@ def detail_url(today):
     return f"{SITE}/report.html?d={today:%Y%m%d}"
 
 
+CLOUDY_IRR = 40            # これ未満の平均日射量（W/m²）の日は「曇り・雨」とみなす
+DIRT_DROP = 0.90           # 晴れの日の発電効率が、前の 30 日のこれ未満なら汚れなどを疑う
+PCS_STEP = 0.88            # PCS の比（弱い側÷強い側）が前の期間のこれ未満に急に下がったら故障を疑う
+MTD_WARN = 0.70            # 今月ここまでが過去の同じ期間の平均のこれ未満（または逆数超え）なら書く
+
+
+def mtd_vs_past(today, mk, path=None):
+    """今月 1 日〜今日の合計が、過去の年の同じ期間の平均の何倍か。(倍率, 平均kWh, 年数) か None。
+    日ごとのデータ（power_monthly.json の daily）で、欠けが 2 日以内の年だけを使う。"""
+    try:
+        with open(path or MONTHLY_JSON) as f:
+            daily = json.load(f).get("daily") or {}
+    except (OSError, ValueError):
+        return None
+    sums = []
+    for y in range(today.year - 15, today.year):
+        vals = [daily.get(f"{y}-{today.month:02d}-{d:02d}") for d in range(1, today.day + 1)]
+        got = [v[0] for v in vals if v and v[0] is not None]
+        if len(got) >= today.day - 2 and got:
+            sums.append(sum(got) * today.day / len(got))
+    if not sums or not mk:
+        return None
+    avg = sum(sums) / len(sums)
+    return mk / avg, avg, len(sums)
+
+
+def insights(today, info):
+    """過去のデータからの考察（詳細ページ用）。[(印, 文)]。決まった規則で書く（AI ではない）。"""
+    out = []
+    hist = info.get("hist") or []
+    t = next((r for r in hist if r["date"] == today), None)
+    sunny_irr = [r["irr"] for r in hist if r["irr"] and r["irr"] >= SUNNY_IRR and r["date"] < today]
+    typical = statistics.median(sunny_irr) if len(sunny_irr) >= 3 else None
+
+    # 1. 今日の発電量は天気のせいか
+    if t and t["kwh"] is not None and t["irr"] is not None:
+        exp = info.get("exp_kwh")
+        if t["irr"] < CLOUDY_IRR:
+            share = f"（晴れの日の約 {t['irr'] / typical * 10:.0f} 割）" if typical else ""
+            out.append(("☁", f"曇り・雨で日射量が少なかった{share}。発電量が少ないのは天気のためで、異常ではありません。"))
+        elif exp:
+            r = t["kwh"] / exp
+            if r >= 0.9:
+                out.append(("✅", f"日射量に見合った発電でした（見込みの {r:.0%}）。"))
+            elif r >= 0.7:
+                out.append(("🟡", f"日射量のわりにやや少なめ（見込みの {r:.0%}）。雲の通り方の違いでも起きるので、続くかどうかを見ます。"))
+            else:
+                out.append(("⚠️", f"日射量のわりに大幅に少ない（見込みの {r:.0%}）。一時的な停止・故障・雪や霜の可能性があります。"))
+
+    # 2. 汚れ: 晴れの日の発電効率が、2 台そろってじわじわ下がる
+    eff = [(r["date"], r["kwh"] / r["irr"]) for r in hist
+           if r["date"] <= today and r["kwh"] and r["irr"] and r["irr"] >= SUNNY_IRR]
+    last7 = [e for d, e in eff if (today - d).days < 7]
+    base = [e for d, e in eff if 7 <= (today - d).days < 37]
+    if len(last7) >= 3 and len(base) >= EFF_MIN_SAMPLES:
+        r = statistics.median(last7) / statistics.median(base)
+        if r < DIRT_DROP:
+            out.append(("🟡", f"晴れの日の発電効率が、前の 30 日より {1 - r:.0%} 下がっています。"
+                              "2 台とも下がっていれば、パネルの汚れ（花粉・黄砂・鳥のふん）や霜の可能性。"
+                              "雨のあとに戻れば汚れです。"))
+        else:
+            out.append(("✅", "晴れの日の発電効率は、前の 30 日と変わりません（汚れの兆候なし）。"))
+
+    # 3. 一部のパネル・系統の故障: PCS の比が急に変わり、曇りの日も変わったまま
+    rec = info.get("pcs_recent") or {}
+    if len(PCS_IDS) == 2 and rec:
+        def ratios(days_from, days_to, cloudy=None):
+            v = []
+            for d, (a, b, irr) in rec.items():
+                if days_from <= (today - d).days < days_to and a + b >= PCS_MIN_KWH and a > 0 and b > 0:
+                    if cloudy is None or (irr is not None and (irr < SUNNY_IRR) == cloudy):
+                        v.append(b / a)
+            return v
+        # 晴れの日と曇りの日は比が違う（冬の晴れの日は PCS2 に影）ので、それぞれ同じ天気どうしで比べる
+        steps = {}
+        for cloudy in (False, True):
+            now_r, prev_r = ratios(0, 7, cloudy), ratios(7, 31, cloudy)
+            if len(now_r) >= 2 and len(prev_r) >= 4:
+                steps[cloudy] = statistics.median(now_r) / statistics.median(prev_r)
+        if steps:
+            # PCS2÷PCS1 が下がった → PCS2 が弱った。上がった → PCS1 が弱った
+            def drop(st):
+                return (PCS_IDS[1], st) if st < 1 else (PCS_IDS[0], 1 / st)
+            bad = {c: drop(st) for c, st in steps.items() if drop(st)[1] < PCS_STEP}
+            if bad:
+                weak, rr = min(bad.values(), key=lambda x: x[1])
+                if True in bad:
+                    why = "曇りの日（影ができない日）も落ちているので、一部のパネル・系統の故障の可能性が高いです。"
+                elif True in steps:
+                    why = "晴れの日だけ落ちていて曇りの日は変わらないので、影（木・草・雪）の可能性が高いです。"
+                else:
+                    why = "晴れの日だけなら影（木・草・雪）、曇りの日も落ちていれば一部のパネル・系統の故障です。"
+                out.append(("⚠️", f"PCS{weak} の発電が、この 1 週間でもう一方に比べて {1 - rr:.0%} 落ちました。" + why))
+            else:
+                out.append(("✅", "PCS1 と PCS2 の発電の割合は、前の期間の同じ天気の日と変わりません（一部故障の兆候なし）。"))
+
+    # 4. 今月ここまでを、過去の年の同じ期間と比べる
+    mtd = mtd_vs_past(today, info.get("month_kwh"))
+    if mtd:
+        r, avg, n = mtd
+        txt = f"今月ここまで {info['month_kwh']:,.0f}kWh は、過去 {n} 年の同じ期間の平均（{avg:,.0f}kWh）の {r:.0%}。"
+        if r < MTD_WARN:
+            out.append(("🟡", txt + "明らかに少ないので、天気（曇り・雨が多い）か、影・汚れ・故障が続いていないか確かめてください。"))
+        elif r > 1 / MTD_WARN:
+            out.append(("✅", txt + "例年よりかなり多く、天気に恵まれています。"))
+        else:
+            out.append(("✅", txt + "例年並みです。"))
+    return out
+
+
 def build(today, info=None):
     """日報を作る。(件名, LINE の短い行, 詳細) を返す。"""
     info = {} if info is None else info
@@ -482,6 +600,9 @@ def build(today, info=None):
             info["month_avg"] = (f"{today.month}月平均: 1日 {pct[1]:.1f}kWh"
                                  f"（過去 {pct[2]} 年の{today.month}月）")
         short.append(head)
+        if pct and detail and detail[0].startswith("⚡"):    # 詳細の 1 行目にも平均との差を入れる
+            rest = detail[0][len(f"⚡ {info['today_kwh']:.1f}kWh（{yen(info['today_yen'])}）"):]
+            detail[0] = head + rest.replace(" 見込み", "・見込み", 1)
     else:
         short.append(detail[0])
     wi = weather_line(w, icon_only=True) if w else None
@@ -494,6 +615,7 @@ def build(today, info=None):
     notes = [info[k] for k in ("month_avg", "fit", "weather", "pcs_hist") if k in info]
     report = {"date": today.isoformat(), "title": subject, "alert": bool(warnings),
               "summary": short, "detail": detail + sys_lines + warnings,
+              "insights": [list(x) for x in insights(today, info)],
               "photos": photos(today, names), "compare": compare_photos(today), "notes": notes,
               "updated": datetime.now().strftime("%Y-%m-%d %H:%M")}
     return subject, short, report
