@@ -407,16 +407,35 @@ def system_section(today, warnings, pcs_known=True, pcs_compared=True):
     return ([f"🔧 {'・'.join(ok)}"] if ok else []), sorted(names)
 
 
-def pick_photo(names):
-    """12 時の写真（無ければ 12 時にいちばん近い定時の写真、それも無ければ最後の写真）。"""
+PHOTO_HOUR = 15          # 日報の写真の時刻。15 時は西〜南の木・竹・草の影が写り、日ごとの変化を比べやすい
+COMPARE = [("今日", 0), ("1週間前", 7), ("1か月前", 30), ("1年前", 365)]   # 詳細ページで並べる写真
+
+
+def pick_photo(names, hour=PHOTO_HOUR):
+    """hour 時の写真（無ければいちばん近い定時の写真、それも無ければ最後の写真）。"""
     if not names:
         return None
     timed = [n for n in names if n[11:13] == "00"] or names
-    return min(timed, key=lambda n: (abs(int(n[9:11]) - 12), n))
+    return min(timed, key=lambda n: (abs(int(n[9:11]) - hour), n))
+
+
+def compare_photos(today):
+    """1 台目のカメラの、今日・1週間前・1か月前・1年前の PHOTO_HOUR 時の写真（無い日は飛ばす）。
+    前後 1 時間までの写真で代わりにする（時刻が違うと影の位置が変わるため、それより離れた写真は使わない）。"""
+    cam = camlist.load()[0]
+    out = []
+    for label, days in COMPARE:
+        d = today - timedelta(days=days)
+        near = [n for n in camlist.files(cam, d, IMAGE_DIR)
+                if n[11:13] == "00" and abs(int(n[9:11]) - PHOTO_HOUR) <= 1]
+        pick = pick_photo(near)
+        if pick:
+            out.append({"label": f"{label}（{d.month}/{d.day}）", "file": pick})
+    return out
 
 
 def photos(today, names):
-    """各カメラの、12 時にいちばん近い写真。[{"label", "file", "url"}]（カメラが 1 台なら「12時の写真」）。"""
+    """各カメラの、PHOTO_HOUR 時にいちばん近い写真。[{"label", "file", "url"}]（1 台なら「15時の写真」）。"""
     cams = camlist.load()
     out = []
     for c in cams:
@@ -475,7 +494,7 @@ def build(today, info=None):
     notes = [info[k] for k in ("month_avg", "fit", "weather", "pcs_hist") if k in info]
     report = {"date": today.isoformat(), "title": subject, "alert": bool(warnings),
               "summary": short, "detail": detail + sys_lines + warnings,
-              "photos": photos(today, names), "notes": notes,
+              "photos": photos(today, names), "compare": compare_photos(today), "notes": notes,
               "updated": datetime.now().strftime("%Y-%m-%d %H:%M")}
     return subject, short, report
 
