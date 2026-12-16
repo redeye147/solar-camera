@@ -21,8 +21,10 @@ h1{font-size:1.1em;color:#aaa;margin:0 0 4px;text-align:center;font-weight:600;}
 .photos{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;}
 .photos a{color:var(--text2);text-decoration:none;font-size:12px;text-align:center;}
 .photos img{width:100%;height:auto;border-radius:4px;display:block;margin-bottom:4px;}
+.photos.cmp{grid-template-columns:1fr 1fr;gap:8px;}
+.card .sub{font-size:12px;color:var(--text2);margin:-4px 0 8px;line-height:1.5;}
 .links{text-align:center;font-size:13px;margin-top:16px;}
-.links a{color:var(--link);text-decoration:none;margin:0 10px;}
+.links a{color:var(--link);text-decoration:none;margin:4px 10px;display:inline-block;}
 .msg{text-align:center;color:var(--text2);margin:40px 0;}
 </style>
 </head>
@@ -61,13 +63,21 @@ fetch(`reports/${d}.json`,{cache:'no-store'}).then(r=>{if(!r.ok)throw 0; return 
   const m=document.getElementById('main'); m.textContent='';
   document.getElementById('upd').textContent=(r.updated||'')+' 時点';
   m.appendChild(card(r.title||'日報','lines',lineDivs(r.summary||[])));
-  if((r.photos||[]).length){
-    const items=r.photos.filter(p=>/^\d{8}_\d{4}(_\d+)?\.jpg$/.test(p.file)).map(p=>{
-      const a=el('a'); a.href='photo.html?f='+encodeURIComponent(p.file);
-      const img=el('img'); img.src='images/'+p.file; img.alt=p.label; img.loading='lazy';
-      a.appendChild(img); a.appendChild(document.createTextNode(p.label)); return a;
-    });
-    m.appendChild(card('写真','photos',items));
+  const ok=p=>/^\d{8}_\d{4}(_\d+)?\.jpg$/.test(p.file);
+  const thumb=p=>{const a=el('a');a.href='photo.html?f='+encodeURIComponent(p.file);
+    const img=el('img');img.src='images/'+p.file;img.alt=p.label;img.loading='lazy';
+    a.appendChild(img);a.appendChild(document.createTextNode(p.label));return a;};
+  // 同じ時刻（15時）の写真を、今日・1週間前・1か月前・1年前で並べる（2 枚以上あるとき）
+  const cmp=(r.compare||[]).filter(ok);
+  let pics=r.photos||[];
+  if(cmp.length>=2){
+    const c=card(`${+cmp[0].file.slice(9,11)}時の写真の比較`,'photos cmp',cmp.map(thumb));
+    const sub=el('p','sub','同じ時刻の写真を並べています。影の広がりや草の伸び方を比べられます。押すと大きく開きます。');
+    c.insertBefore(sub,c.children[1]);m.appendChild(c);
+    pics=pics.filter(p=>p.file!==cmp[0].file);   // 1 台目の今日の写真は比較に入っている
+  }
+  if(pics.length){
+    m.appendChild(card('写真','photos',pics.filter(ok).map(thumb)));
   }
   m.appendChild(card('詳細','lines',lineDivs(r.detail||[])));
   if((r.notes||[]).length) m.appendChild(card('計算の内訳','notes',r.notes.map(n=>el('div',null,n))));
