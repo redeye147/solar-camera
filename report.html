@@ -21,6 +21,9 @@ h1{font-size:1.1em;color:#aaa;margin:0 0 4px;text-align:center;font-weight:600;}
 .photos{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;}
 .photos a{color:var(--text2);text-decoration:none;font-size:12px;text-align:center;}
 .photos img{width:100%;height:auto;border-radius:4px;display:block;margin-bottom:4px;}
+.ins div{display:flex;gap:8px;font-size:14px;line-height:1.6;margin:4px 0;}
+.ins div.w{color:var(--warn);}
+.ins .mk{flex:none;width:1.4em;text-align:center;}
 .photos.cmp{grid-template-columns:1fr 1fr;gap:8px;}
 .card .sub{font-size:12px;color:var(--text2);margin:-4px 0 8px;line-height:1.5;}
 .links{text-align:center;font-size:13px;margin-top:16px;}
@@ -62,7 +65,15 @@ const lineDivs=a=>a.map(l=>el('div',l.startsWith('⚠')?'w':null,l));
 fetch(`reports/${d}.json`,{cache:'no-store'}).then(r=>{if(!r.ok)throw 0; return r.json();}).then(r=>{
   const m=document.getElementById('main'); m.textContent='';
   document.getElementById('upd').textContent=(r.updated||'')+' 時点';
-  m.appendChild(card(r.title||'日報','lines',lineDivs(r.summary||[])));
+  // 上: 日報の中身（LINE の文に、見込み・PCS ごと・天気の詳しい内容を足したもの）。同じことを 2 回書かない
+  m.appendChild(card(r.title||'日報','lines',lineDivs((r.detail&&r.detail.length?r.detail:r.summary)||[])));
+  // 考察: 過去のデータと比べてわかること（決まった規則で書いている）
+  if((r.insights||[]).length){
+    const c=card('考察','ins',r.insights.map(([mk,tx])=>{const d=el('div',mk==='⚠️'?'w':null);
+      d.appendChild(el('span','mk',mk));d.appendChild(el('span',null,tx));return d;}));
+    c.appendChild(el('p','sub','過去のデータ（直近 30 日と、過去の年の同じ時期）と比べた結果です。'));
+    m.appendChild(c);
+  }
   const ok=p=>/^\d{8}_\d{4}(_\d+)?\.jpg$/.test(p.file);
   const thumb=p=>{const a=el('a');a.href='photo.html?f='+encodeURIComponent(p.file);
     const img=el('img');img.src='images/'+p.file;img.alt=p.label;img.loading='lazy';
@@ -79,7 +90,6 @@ fetch(`reports/${d}.json`,{cache:'no-store'}).then(r=>{if(!r.ok)throw 0; return 
   if(pics.length){
     m.appendChild(card('写真','photos',pics.filter(ok).map(thumb)));
   }
-  m.appendChild(card('詳細','lines',lineDivs(r.detail||[])));
   if((r.notes||[]).length) m.appendChild(card('計算の内訳','notes',r.notes.map(n=>el('div',null,n))));
 }).catch(()=>{
   document.getElementById('main').innerHTML='<p class="msg">この日の日報はありません（毎日 20:05 に作られます）</p>';
