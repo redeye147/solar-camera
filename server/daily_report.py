@@ -82,14 +82,19 @@ def main(now=None):
     if not alert and not traffic:
         print("送信なし")
         return
+    # 自動更新の成功はお知らせなので、このレポートには載せない（LINE の日報に「更新 ✅」と出る）
+    problems = "\n".join(l for l in alert.splitlines() if l.strip() and "自動更新しました" not in l)
+    if not problems and not traffic:
+        archive(ALERT_FILE, "network_alert.log", now)
+        print("送信なし（自動更新の成功だけ。日報に「更新 ✅」と出る）")
+        return
 
     body = ""                            # 日付は件名にあるので本文は中身だけ（空白行なし）
-    if alert:
-        body += summarize_alerts(alert, now)
+    if problems:
+        body += summarize_alerts(problems, now)
     if traffic:
         body += f"{traffic}\n"
-    # 自動更新の成功のお知らせだけなら異常扱いしない
-    problem = any(l.strip() and "自動更新しました" not in l for l in alert.splitlines())
+    problem = bool(problems)
     if problem:
         body += f"エラー履歴（直近30件）: {SITE}/errors.html\n"
     body += SITE
