@@ -385,11 +385,15 @@ def system_section(today, warnings, pcs_known=True, pcs_compared=True):
             who = "" if len(cams) == 1 else f"{c['name']}の"
             warnings.append(f"⚠️ {who}撮影 {got}/{len(expected)} 回（欠けあり）")
 
-    seen = set()   # 20:05 のメールが送信後にアーカイブへ移すので、両方を見て重複を除く
+    # 前の日報からの 24 時間分（自動更新は 21:30 なので、前の晩の分もここに入る）。
+    # 20:05 のメールが送信後にアーカイブへ移すので、両方を見て重複を除く
+    since = f"{datetime.now() - timedelta(hours=24):%Y-%m-%d %H:%M:%S}"
+    seen = set()
     for path in (ALERT_FILE, ALERT_ARCHIVE):
         if os.path.exists(path):
             with open(path, encoding="utf-8") as f:
-                seen.update(l.strip() for l in f if l.startswith(f"{today:%Y-%m-%d}"))
+                seen.update(l.strip() for l in f if re.match(r"\d{4}-\d{2}-\d{2} ", l) and l[:19] >= since)
+    updated = any(is_info(l) for l in seen)              # 自動更新に成功した
     seen = {l for l in seen if not is_info(l)}           # 自動更新の成功はお知らせなので数えない
     upd = sum(1 for l in seen if "自動更新" in l)
     net = len(seen) - upd
@@ -412,6 +416,8 @@ def system_section(today, warnings, pcs_known=True, pcs_compared=True):
         ok.append("PCS ✅" if pcs_compared else "PCS ✅（比較なし）")
     if net_ok:
         ok.append("回線 ✅")
+    if updated and not upd:
+        ok.append("更新 ✅")
     return ([f"🔧 {'・'.join(ok)}"] if ok else []), sorted(names)
 
 
