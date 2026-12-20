@@ -398,9 +398,9 @@ def system_section(today, warnings, pcs_known=True, pcs_compared=True):
     upd = sum(1 for l in seen if "自動更新" in l)
     net = len(seen) - upd
     if net:
-        warnings.append(f"⚠️ 回線の異常記録 {net} 件（20:05 のメール参照）")
+        warnings.append(f"⚠️ 回線の異常記録 {net} 件（メニュー「エラー」参照）")
     if upd:
-        warnings.append(f"⚠️ 自動更新の問題 {upd} 件（20:05 のメール参照）")
+        warnings.append(f"⚠️ 自動更新の問題 {upd} 件（メニュー「エラー」参照）")
     try:
         with open(RPI_STATE) as f:
             if json.load(f).get("alerted"):
