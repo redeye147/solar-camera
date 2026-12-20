@@ -65,6 +65,54 @@ def summarize_alerts(text, now):
     return f"【異常ログ】{len(lines)} 件\n{body}\n"
 
 
+GAP_RE = re.compile(r"断 (\d+)分")
+
+
+def short_summary(text):
+    """LINE 用の数行のまとめ: 何が何回あったか と、復旧したかどうかだけ。"""
+    cnt, gaps, order = {}, [], []
+    down = sim_down = False
+    def add(k):
+        if k not in cnt:
+            order.append(k)
+        cnt[k] = cnt.get(k, 0) + 1
+    for l in text.splitlines():
+        if not l.strip():
+            continue
+        if "インターネット断を検出" in l:
+            add("回線断"); down = True
+        elif "インターネット復旧" in l:
+            down = False
+            m = GAP_RE.search(l)
+            if m:
+                gaps.append(int(m.group(1)))
+        elif "再起動します" in l:
+            add("再起動")
+        elif "予備回線(SIM)で通信できません" in l:
+            add("SIM不通"); sim_down = True
+        elif "予備回線(SIM)が復旧" in l:
+            sim_down = False
+        elif "SIM優先に切替" in l:
+            add("LAN→SIM切替")
+        elif "自動更新" in l:
+            add("自動更新の問題")
+        elif "復旧処理" in l or "LAN優先に戻しました" in l:
+            continue                       # 途中経過・元に戻ったお知らせは数えない
+        else:
+            add("その他")
+    parts = []
+    for k in order:
+        p = f"{k} {cnt[k]}回"
+        if k == "回線断" and gaps:
+            p += f"（最長 {max(gaps)}分）"
+        parts.append(p)
+    lines = []
+    for i in range(0, len(parts), 3):      # 1 行に 3 項目まで
+        lines.append("・".join(parts[i:i + 3]))
+    lines.append("⚠️ まだ復旧していません" if (down or sim_down) else "すべて自動で復旧")
+    return "\n".join(lines)
+
+
 def archive(path, name, now):
     """元ファイルの内容を ~/archive/<name> に追記してから削除する。"""
     os.makedirs(ARCHIVE_DIR, exist_ok=True)
@@ -101,8 +149,15 @@ def main(now=None):
     subject = (f"[要確認] 監視カメラ 異常あり {today}" if problem
                else f"[監視カメラ] レポート {today}")
 
-    if line_api.configured():            # LINE へも直接送る（メールは記録として残す）
-        line_api.send(f"{subject}\n{body}")
+    if line_api.configured():            # LINE は数行のまとめだけ（全件はメールとエラーページ）
+        short = f"{subject}\n"
+        if problems:
+            short += short_summary(problems) + "\n"
+        if traffic:
+            short += f"{traffic}\n"
+        if problems:
+            short += "詳しくはメニュー「エラー」"
+        line_api.send(short.rstrip())
     if mailer.send(subject, body):
         print("メール送信成功")
         if alert:

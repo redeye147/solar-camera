@@ -21,8 +21,8 @@ BOT = "https://api.line.me/v2/bot/"
 SITE = "https://solar.redeye-lab.com"
 MENU_IMAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "richmenu.png")
 # メニューのボタン（左から。画像 2500x843 を 4 等分）
-MENU = [("カメラ", f"{SITE}/"), ("最新の写真", f"{SITE}/photo.html"),
-        ("発電量グラフ", f"{SITE}/power.html"), ("今日の詳細", f"{SITE}/report.html")]
+MENU = [("カメラ", f"{SITE}/"), ("発電量グラフ", f"{SITE}/power.html"),
+        ("エラー", f"{SITE}/errors.html"), ("今日の詳細", f"{SITE}/report.html")]
 MAX_TEXT = 4900                     # LINE の1吹き出しは 5000 文字まで
 
 
