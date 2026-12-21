@@ -56,6 +56,8 @@ LAN_METRIC = getattr(config, "LAN_METRIC", 600)
 LAN_FALLBACK_METRIC = getattr(config, "LAN_FALLBACK_METRIC", 900)
 
 BOOT_GRACE_MIN = getattr(config, "NET_BOOT_GRACE_MINUTES", 10)  # 起動直後の猶予(分)
+PPP_RETRY_MINUTES = 30  # PPP→QMI のつなぎ直しを試す間隔(分)
+PPP_QUIET_MINUTES = (57, 58, 59, 0, 1, 2, 3)  # 毎時0分の撮影・送信の前後は触らない
 SIM_RETRY_MINUTES = 30  # 予備SIMが直らないときの復旧試行の間隔(分)
 GRACE_CHECKS = 4        # 断と判定するまでの確認回数
 GRACE_INTERVAL = 5      # 確認間隔(秒)
@@ -164,6 +166,45 @@ def step_mm_restart():
     run(["sudo", "systemctl", "restart", "ModemManager"], timeout=60)
     time.sleep(40)  # モデム再認識待ち
     nmcli("connection", "up", GSM_CONN)
+
+
+def is_ppp(dev):
+    return bool(dev) and dev.startswith("ppp")
+
+
+def fix_ppp(state):
+    """SIM が PPP 方式(ppp0)でつながっていたら、QMI 方式(wwan0)につなぎ直す。
+
+    モデムのリセット後などに ModemManager が QMI ポートを取りこぼすと、
+    AT ポート経由の PPP でつながる。PPP は 1 時間ごとに切れることがあるため
+    (2026-12-19〜20: 毎時10分に断)、夜の電源断を待たずに QMI へ戻す。
+    """
+    if not is_ppp(route_dev()):
+        if state.pop("ppp_since", None):
+            log("SIM が QMI 方式に戻りました", alert=False)
+        state.pop("ppp_retry_at", None)
+        state.pop("ppp_tries", None)
+        return
+    if not state.get("ppp_since"):
+        state["ppp_since"] = now()
+        log("SIM が PPP 方式でつながっています（QMI 方式へのつなぎ直しを試みます）", alert=False)
+    if booting() or datetime.now().minute in PPP_QUIET_MINUTES:
+        return
+    if state.get("ppp_retry_at") and minutes_since(state["ppp_retry_at"]) < PPP_RETRY_MINUTES:
+        return
+    state["ppp_retry_at"] = now()
+    state["ppp_tries"] = state.get("ppp_tries", 0) + 1
+    save_state(state)
+    step_mm_restart()                # QMI ポートを認識し直させる（約1分）
+    time.sleep(10)
+    conoha_ssh.close_master()
+    dev = route_dev()
+    if online() and not is_ppp(dev):
+        log(f"SIM を QMI 方式につなぎ直しました（{state['ppp_tries']}回目で成功）", alert=False)
+        for k in ("ppp_since", "ppp_retry_at", "ppp_tries"):
+            state.pop(k, None)
+    elif state["ppp_tries"] == 3:    # 何度やっても戻らないときだけ知らせる
+        log(f"SIM が PPP 方式のままです（QMI へのつなぎ直し {state['ppp_tries']} 回失敗。30分ごとに再試行）")
 
 
 def step_modem_reset():
@@ -314,7 +355,8 @@ def check_backup_sim(state):
     つながらず、そのまま現場に設置すると遠隔操作できなくなる)。
     SIM 経由で出られなければ SIM だけ復旧を試み、異常・復旧を通知する。
     """
-    if route_dev() == SIM_DEV:
+    dev = route_dev()
+    if dev == SIM_DEV or is_ppp(dev):
         return  # SIM で通信中 (= SIM は生きている)
     if online_via(SIM_DEV):
         state.pop("sim_retry_at", None)
@@ -356,6 +398,8 @@ def main():
     if online() or not confirmed_offline():
         check_backup_sim(state)
         on_online(state)
+        fix_ppp(state)
+        save_state(state)
     else:
         on_offline(state)
 

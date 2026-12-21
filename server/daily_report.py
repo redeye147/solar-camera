@@ -94,6 +94,8 @@ def short_summary(text):
             sim_down = False
         elif "SIM優先に切替" in l:
             add("LAN→SIM切替")
+        elif "PPP 方式のまま" in l:
+            add("SIM接続方式の問題")
         elif "自動更新" in l:
             add("自動更新の問題")
         elif "復旧処理" in l or "LAN優先に戻しました" in l:

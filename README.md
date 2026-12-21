@@ -36,7 +36,7 @@
 | `capture.py` | RTSPカメラから1枚撮影し、リサイズ・JPEG圧縮してConoHaへSCP転送（複数台対応。`--all` で全台） |
 | `cameras.py` | カメラの一覧（`config.py` の `CAMERAS`。無ければ従来の1台）。`python3 cameras.py` で確認 |
 | `poll.py` | ConoHa上の `trigger` ファイルの有無を確認し、存在すれば手動撮影を実行 |
-| `check_network.py` | eth0の疎通を監視し、切断時にNetworkManagerで自動復旧 |
+| `check_network.py` | eth0の疎通を監視し、切断時にNetworkManagerで自動復旧。SIM が PPP 方式（ppp0）でつながったときは、30分ごとに QMI 方式（wwan0）へつなぎ直す（毎時0分の前後は避ける） |
 | `monthly_composite.py` | 当月の毎日12:00画像をグリッド合成し、月次サマリー画像を生成 |
 | `monthly_traffic.py` | SIM(wwan0)の通信量を課金期間でvnstat集計しレポート転送 |
 | `conoha_ssh.py` | Python からの ConoHa への SSH/SCP をまとめた共通部品（接続を使い回して通信量を節約） |
