@@ -102,6 +102,12 @@ def main(now=None):
     check_other_cameras(now, state)
     save_state(state)
     try:
+        import boxenv
+        for s in boxenv.check(now):           # 箱の温度・湿度（危ないときだけ通知）
+            log(f"箱の温度・湿度: {s}")
+    except Exception as e:
+        log(f"箱の温度・湿度を判定できません: {type(e).__name__}")
+    try:
         errlog.write()                        # エラー履歴のページ（Pi から届いた分を毎時反映）
     except Exception as e:
         log(f"エラー履歴を作れません: {type(e).__name__}")
