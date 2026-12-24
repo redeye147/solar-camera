@@ -593,6 +593,13 @@ def build(today, info=None):
         at = next((i for i, l in enumerate(detail) if l.startswith("📅")), len(detail))
         detail.insert(at, wl)
     sys_lines, names = system_section(today, warnings, pcs_known, info.get("pcs_compared", False))
+    try:
+        import boxenv
+        bl = boxenv.daily_line()              # 🌡 箱の温度・湿度（直近 24 時間）
+        if bl:
+            sys_lines = sys_lines + [bl]
+    except Exception:
+        pass
 
     # LINE の短い行: 発電量（今月の平均との比）・天気（絵文字だけ）・今月・PCS と回線・⚠️
     short = []

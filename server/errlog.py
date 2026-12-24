@@ -36,7 +36,7 @@ def clean(text):
 
 
 def kind_of(text):
-    for key, kind in (("自動更新", "自動更新"), ("再起動", "再起動"), ("SIM", "SIM"),
+    for key, kind in (("箱の", "温度"), ("CPU", "温度"), ("自動更新", "自動更新"), ("再起動", "再起動"), ("SIM", "SIM"),
                       ("撮影", "撮影"), ("カメラ", "撮影"), ("PCS", "PCS")):
         if key in text:
             return kind
