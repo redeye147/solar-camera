@@ -646,6 +646,20 @@ def save_report(report, out_dir=None):
     return path
 
 
+def line_message(subject, body, report):
+    """LINE の日報: 文章の下に、写真を開く文字のリンク（ボタン・写真のプレビューは出さない）。
+    通知と一覧には altText（文章だけ）が出る。"""
+    texts = [{"type": "text", "text": subject, "weight": "bold", "size": "md", "wrap": True}]
+    texts += [{"type": "text", "text": l, "size": "sm", "wrap": True, "margin": "sm"} for l in body.splitlines()]
+    for p in report["photos"]:
+        texts.append({"type": "text", "text": f"📷 {p['label']}を見る", "size": "sm", "margin": "md",
+                      "color": "#1a73e8", "decoration": "underline",
+                      "action": {"type": "uri", "label": p["label"][:20], "uri": p["url"]}})
+    return {"type": "flex", "altText": f"{subject}\n{body}"[:400],
+            "contents": {"type": "bubble", "size": "mega",
+                         "body": {"type": "box", "layout": "vertical", "paddingAll": "14px", "contents": texts}}}
+
+
 def text_body(short, report, today, links=False):
     """LINE の文面。links=True（メールで送るとき）は写真と詳細のリンクも付ける。"""
     lines = list(short)
@@ -659,11 +673,12 @@ def main():
     info = {}
     today = date.today()
     subject, short, report = build(today, info)
-    try:
-        save_report(report)
-    except OSError as e:
-        print(f"詳細ページを作れません: {e}")
     body = text_body(short, report, today)
+    if "--dry-run" not in sys.argv:            # 表示だけのときは、今日の詳細ページを作り直さない
+        try:
+            save_report(report)
+        except OSError as e:
+            print(f"詳細ページを作れません: {e}")
     if "--dry-run" in sys.argv:
         print(subject); print(body)
         print("\n--- 詳細ページ（report.html）---")
@@ -671,13 +686,14 @@ def main():
         print("\n--- 確認用（送信されません）---")
         print("\n".join(report["notes"]) or "（なし）")
         print("PCS ごとの比較: " + ("できた" if info.get("pcs_compared") else "できなかった（PCS別のデータなし）"))
+        print("LINE の写真リンク: " + ("・".join(f"{p['label']} → {p['url']}" for p in report["photos"]) or "なし"))
         return
     # ConoHa から LINE へ直接（~/.solar_line.conf があるとき）。無ければメールで送る
     for w in report["detail"]:                 # 撮影の欠けはエラー履歴にも残す（1 日 1 回）
         if "撮影" in w and "欠け" in w:
             errlog.record("撮影", w.lstrip("⚠️ "), once_per_day=True)
     if line_api.configured():
-        ok = line_api.send(f"{subject}\n{body}")
+        ok = line_api.send_messages([line_message(subject, body, report)]) or line_api.send(f"{subject}\n{body}")
     else:
         import mailer
         ok = mailer.send(subject, text_body(short, report, today, links=True))
