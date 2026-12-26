@@ -14,6 +14,8 @@ import json, os, sys
 from datetime import datetime, timedelta
 
 DATA = os.path.expanduser("~/archive/box_env.csv")
+CHART = "/var/www/html/solar/box_env.json"   # 発電量ページのグラフ用（30分ごとの平均・30日分）
+CHART_DAYS = 30
 STATE = os.path.expanduser("~/boxenv_state.json")
 
 BOX_HOT, BOX_HOT_OK = 55, 50        # 箱の温度（℃）: 知らせる / 戻ったとみなす
@@ -85,6 +87,24 @@ def judge(now, path=None):
     return st
 
 
+def write_json(now=None, path=None, out=None):
+    """グラフ用に、30 分ごとの平均を CHART_DAYS 日分まとめて書く。"""
+    now = now or datetime.now()
+    buckets = {}
+    for t, cpu, temp, hum, name in rows(now - timedelta(days=CHART_DAYS), path):
+        k = t.replace(minute=t.minute - t.minute % 30)
+        buckets.setdefault(k, []).append((temp, hum, cpu))
+    avg = lambda v: round(sum(v) / len(v), 1) if v else None
+    pts = [[f"{k:%Y-%m-%d %H:%M}"] + [avg([x[i] for x in v if x[i] is not None]) for i in range(3)]
+           for k, v in sorted(buckets.items())]
+    tmp = (out or CHART) + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"updated": f"{now:%Y-%m-%d %H:%M}", "points": pts,
+                   "limits": {"hot": BOX_HOT, "wet": HUM_WET}}, f, separators=(",", ":"))
+    os.replace(tmp, out or CHART)
+    return len(pts)
+
+
 def load_state():
     try:
         with open(STATE) as f:
@@ -129,5 +149,8 @@ def check(now=None, path=None, send=notify):
 
 if __name__ == "__main__":
     now = datetime.now()
+    if "--chart" in sys.argv:
+        print(f"グラフ用データ: {CHART}（{write_json(now)} 点）")
+        sys.exit()
     print(daily_line(now) or "データなし（Pi の box_env.py がまだ送っていない）")
     print("今の判定:", judge(now))

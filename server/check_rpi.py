@@ -105,6 +105,7 @@ def main(now=None):
         import boxenv
         for s in boxenv.check(now):           # 箱の温度・湿度（危ないときだけ通知）
             log(f"箱の温度・湿度: {s}")
+        boxenv.write_json(now)                # 発電量ページのグラフ用
     except Exception as e:
         log(f"箱の温度・湿度を判定できません: {type(e).__name__}")
     try:
