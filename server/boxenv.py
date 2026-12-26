@@ -149,9 +149,10 @@ def judge(now, path=None, outdoor=None):
     t, cpu, temp, hum, name = rs[-1]
     st = {}
     if temp is not None:
-        st["hot"] = (temp >= BOX_HOT, temp < BOX_HOT_OK, f"箱の中が {temp:.0f}℃")
+        st["hot"] = (temp >= BOX_HOT, temp < BOX_HOT_OK, f"箱の中が {temp:.0f}℃", f"🟡 箱が高温 {temp:.0f}℃")
     elif cpu is not None:
-        st["hot"] = (cpu >= CPU_HOT, cpu < CPU_HOT_OK, f"Pi の CPU が {cpu:.0f}℃（箱が高温の可能性）")
+        st["hot"] = (cpu >= CPU_HOT, cpu < CPU_HOT_OK, f"Pi の CPU が {cpu:.0f}℃（箱が高温の可能性）",
+                     f"🟡 Pi が高温 {cpu:.0f}℃")
     if hum is not None and temp is not None:
         table = load_outdoor() if outdoor is None else outdoor
         win = [dew_risk(r[2], r[3], outdoor_at(r[0], table)) for r in rs
@@ -162,7 +163,7 @@ def judge(now, path=None, outdoor=None):
                 and (out is None or out >= td + WALL_OK))
         text = (f"箱の中で結露の心配（箱 {temp:.0f}℃・湿度 {hum:.0f}%・露点 {td:.0f}℃"
                 + (f"・外 {out:.0f}℃" if out is not None else "") + "）")
-        st["wet"] = (wet, good, text)
+        st["wet"] = (wet, good, text, "🟡 結露の心配")
     return st
 
 
@@ -204,9 +205,9 @@ def save_state(s):
         json.dump(s, f)
 
 
-def notify(title, text):
+def notify(title, text, line=None):
     import errlog, line_api, mailer
-    line_api.notify(title, text, fallback_mail=True)
+    line_api.notify(title, text, fallback_mail=True, line=line)
     if line_api.configured():
         mailer.send(title, text)                     # 記録としてメールにも残す
     errlog.record("温度", text, ok=title.startswith("[復旧]"))
@@ -224,15 +225,16 @@ def check(now=None, path=None, send=notify, outdoor=None):
         return []
     state = load_state()
     sent = []
-    for key, (bad, good, text) in st.items():
+    for key, (bad, good, text, short) in st.items():
         if bad and not state.get(key):
-            send(f"[要確認] {text}", text + "\n詳しくはメニュー「エラー」")
+            send(f"[要確認] {text}", text, line=short)
             state[key] = f"{now:%Y-%m-%d %H:%M}"
             sent.append(text)
         elif good and state.get(key):
             msg = ("箱の中の温度が戻りました" if key == "hot"
                    else "箱の中の結露の心配がなくなりました")
-            send("[復旧] 箱の温度・湿度", f"{msg}（{text.split('（', 1)[-1]}")
+            send("[復旧] 箱の温度・湿度", f"{msg}（{text.split('（', 1)[-1]}",
+                 line="✅ 箱の温度・湿度 戻りました")
             state.pop(key)
             sent.append("復旧 " + text)
     save_state(state)
