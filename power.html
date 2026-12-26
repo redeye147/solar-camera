@@ -9,7 +9,7 @@
   --bg:#111; --card:#1a1a1a; --line:#333; --grid:#2a2a2a;
   --text:#eee; --text2:#9c9c9c; --text3:#666;
   --past:#6b6b6b; --avgline:#b4b4b4; --last:#338ced; --this:#e76624;
-  --pcs1:#338ced; --pcs2:#e76624; --irr:#f0c040; --temp:#ff7a59; --hum:#4fc3f7;
+  --pcs1:#338ced; --pcs2:#e76624; --irr:#f0c040; --temp:#ff7a59; --hum:#4fc3f7; --dew:#b39ddb; --out:#9e9e9e;
 }
 body{background:var(--bg);color:var(--text);font-family:sans-serif;margin:0;padding:16px;}
 h1{font-size:1.1em;color:#aaa;margin:0 0 12px;text-align:center;}
@@ -28,6 +28,7 @@ select{background:#222;color:var(--text);border:1px solid #444;border-radius:6px
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--text2);margin:4px 0 6px;}
 .legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px;background:var(--c);}
 .legend span.ln::before{width:16px;height:3px;border-radius:2px;vertical-align:3px;}
+.legend span.dash::before{background:repeating-linear-gradient(90deg,var(--c) 0 5px,transparent 5px 8px);}
 .chart{position:relative;width:100%;}
 .chart svg{display:block;}
 .chart text{fill:var(--text2);font-size:11px;}
@@ -328,23 +329,28 @@ function init(data){
 // 箱の中の温度・湿度（30 分ごとの平均。左が温度、右が湿度）
 let E=null, eDays=2;
 function renderEnv(){
-  const box=document.getElementById('c9'), cT=css('--temp'), cH=css('--hum');
+  const box=document.getElementById('c9'), cT=css('--temp'), cH=css('--hum'), cD=css('--dew'), cO=css('--out');
   const end=new Date(E.updated.replace(' ','T')), first=new Date(E.points[0][0].replace(' ','T'));
   const from=new Date(Math.max(end-eDays*864e5, first));   // データがそろうまでは、ある分だけを広げて描く
-  const P=E.points.map(p=>({t:new Date(p[0].replace(' ','T')),temp:p[1],hum:p[2],cpu:p[3]})).filter(p=>p.t>=from);
+  const P=E.points.map(p=>({t:new Date(p[0].replace(' ','T')),temp:p[1],hum:p[2],cpu:p[3],dew:p[4]??null,out:p[5]??null,risk:p[6]||0})).filter(p=>p.t>=from);
   const sensor=P.some(p=>p.temp!=null);
   const tv=p=>sensor?p.temp:p.cpu, tName=sensor?'箱の温度':'Pi の CPU 温度';
   document.getElementById('etitle').textContent=sensor?'箱の中の温度・湿度':'箱の中の温度（センサーが無いあいだは Pi の CPU 温度）';
   document.querySelectorAll('#eseg button').forEach(b=>b.classList.toggle('on',+b.dataset.d===eDays));
-  const T=P.map(tv).filter(v=>v!=null), Hm=P.map(p=>p.hum).filter(v=>v!=null), last=[...P].reverse().find(p=>tv(p)!=null);
+  const hasDew=sensor&&P.some(p=>p.dew!=null), hasOut=sensor&&P.some(p=>p.out!=null);
+  const riskH=P.filter(p=>p.risk).length/2;
+  const T=P.map(tv).concat(hasDew?P.map(p=>p.dew):[],hasOut?P.map(p=>p.out):[]).filter(v=>v!=null), TT=P.map(tv).filter(v=>v!=null), Hm=P.map(p=>p.hum).filter(v=>v!=null), last=[...P].reverse().find(p=>tv(p)!=null);
   const f1=v=>v==null?'—':v.toFixed(1);
   const hh=d=>`${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
   document.getElementById('esum').innerHTML=(last?`<div>最新（${hh(last.t)}）<b>${f1(tv(last))}℃${sensor?'・'+f1(last.hum)+'%':''}</b></div>`:'')
-    +(T.length?`<div>温度 最高／最低<b>${Math.max(...T).toFixed(1)}／${Math.min(...T).toFixed(1)}℃</b></div>`:'')
-    +(Hm.length?`<div>湿度 最高<b>${Math.max(...Hm).toFixed(0)}%</b></div>`:'');
-  document.getElementById('lg9').innerHTML=`<span class="ln" style="--c:${cT}">${tName}（℃・左）</span>`+(sensor?`<span class="ln" style="--c:${cH}">湿度（%・右）</span>`:'');
+    +(TT.length?`<div>温度 最高／最低<b>${Math.max(...TT).toFixed(1)}／${Math.min(...TT).toFixed(1)}℃</b></div>`:'')
+    +(Hm.length?`<div>湿度 最高<b>${Math.max(...Hm).toFixed(0)}%</b></div>`:'')
+    +(hasDew?`<div>結露注意<b>${riskH?riskH.toFixed(1).replace('.0','')+' 時間':'なし'}</b></div>`:'');
+  document.getElementById('lg9').innerHTML=`<span class="ln" style="--c:${cT}">${tName}（℃・左）</span>`+(sensor?`<span class="ln" style="--c:${cH}">湿度（%・右）</span>`:'')
+    +(hasDew?`<span class="ln" style="--c:${cD}">露点（℃・左）</span>`:'')+(hasOut?`<span class="ln dash" style="--c:${cO}">外の気温（℃・左）</span>`:'')
+    +(hasDew?`<span style="--c:${cD}55">結露注意の時間</span>`:'');
   document.getElementById('esub').textContent=sensor
-    ?`点線は通知の目安（温度 ${E.limits.hot}℃・湿度 ${E.limits.wet}%）。線を押すと数値が出る。`
+    ?`露点は、空気がこの温度まで冷えると結露する温度。箱の温度か外の気温が露点に近づくと危ない（湿度 ${E.limits.wet}% 以上・露点との差 ${E.limits.spread??3}℃ 未満・外気が露点より低い、のどれかで「結露注意」）。点線は通知の目安。線を押すと数値が出る。`
     :'温湿度センサーをつなぐと、箱の温度と湿度に切り替わる。CPU は箱より 10〜20℃ 高く出る。';
   box.innerHTML='';
   if(!P.length){box.textContent='この期間のデータがありません';return;}
@@ -361,7 +367,8 @@ function renderEnv(){
   for(let i=0;i<=nt;i++){const v=lo+st*i,y=yT(v);
     el('line',{x1:L,x2:W-R,y1:y,y2:y,stroke:css(i?'--grid':'--line'),'stroke-width':1},svg);
     const t=el('text',{x:L-6,y:y+4,'text-anchor':'end'},svg);t.textContent=v;
-    if(sensor){const h=el('text',{x:W-R+6,y:yH(100*i/nt)+4},svg);h.textContent=Math.round(100*i/nt);}}
+}
+  if(sensor)[0,25,50,75,100].forEach(v=>{const h=el('text',{x:W-R+6,y:yH(v)+4},svg);h.textContent=v;});
   if(sensor){const ut=el('text',{x:W-2,y:Tp-8,'text-anchor':'end'},svg);ut.textContent='%';}
   // 横軸: 2日は 6 時間ごと、それ以外は日付
   const day0=new Date(from);day0.setHours(0,0,0,0);
@@ -372,14 +379,20 @@ function renderEnv(){
     if(stepH===24&&(k++%every))continue;
     const t=el('text',{x:xx,y:H-6,'text-anchor':'middle'},svg);
     t.textContent=stepH===24||d.getHours()===0?`${d.getMonth()+1}/${d.getDate()}`:`${d.getHours()}時`;}
+  // 結露注意の時間を塗る
+  if(hasDew){let s0=null,pe=null;const band=()=>{if(s0==null)return;const x0=x(s0),x1=Math.min(x(new Date(pe.getTime()+18e5)),W-R);
+      el('rect',{x:x0,y:Tp,width:Math.max(1,x1-x0),height:H-Tp-B,fill:cD,'fill-opacity':.18},svg);s0=null;};
+    P.forEach(p=>{if(p.risk&&s0!=null&&p.t-pe<=18e5*1.1){pe=p.t;return;}band();if(p.risk){s0=p.t;pe=p.t;}});band();}
   // 通知の目安
   if(sensor){if(hi>=E.limits.hot)el('line',{x1:L,x2:W-R,y1:yT(E.limits.hot),y2:yT(E.limits.hot),stroke:cT,'stroke-dasharray':'4 4','stroke-opacity':.6},svg);
     el('line',{x1:L,x2:W-R,y1:yH(E.limits.wet),y2:yH(E.limits.wet),stroke:cH,'stroke-dasharray':'4 4','stroke-opacity':.5},svg);}
   // 線（1 時間以上データが無ければ切る）
-  const line=(get,y,c)=>{let d='',prev=null;P.forEach(p=>{const v=get(p);if(v==null){prev=null;return;}
+  const line=(get,y,c,ex={})=>{let d='',prev=null;P.forEach(p=>{const v=get(p);if(v==null){prev=null;return;}
       d+=(prev&&p.t-prev<=36e5*1.1?'L':'M')+x(p.t).toFixed(1)+','+y(v).toFixed(1);prev=p.t;});
-    el('path',{d,fill:'none',stroke:c,'stroke-width':2,'stroke-linejoin':'round'},svg);};
+    el('path',Object.assign({d,fill:'none',stroke:c,'stroke-width':2,'stroke-linejoin':'round'},ex),svg);};
   if(sensor)line(p=>p.hum,yH,cH);
+  if(hasOut)line(p=>p.out,yT,cO,{'stroke-width':1.5,'stroke-dasharray':'5 4'});
+  if(hasDew)line(p=>p.dew,yT,cD);
   line(tv,yT,cT);
   // 押す・なぞると数値
   const tip=document.getElementById('tip'), mk=el('line',{y1:Tp,y2:H-B,stroke:'#fff6',display:'none'},svg);
@@ -388,7 +401,8 @@ function renderEnv(){
     let best=P[0];P.forEach(p=>{if(Math.abs(x(p.t)-px)<Math.abs(x(best.t)-px))best=p;});
     const xx=x(best.t);mk.setAttribute('x1',xx);mk.setAttribute('x2',xx);mk.setAttribute('display','');
     tip.innerHTML=`<b>${hh(best.t)}</b><br>${dot(cT)}${tName}: ${f1(tv(best))}℃`+(sensor?`<br>${dot(cH)}湿度: ${f1(best.hum)}%`:'')
-      +(sensor&&best.cpu!=null?`<br>Pi の CPU: ${f1(best.cpu)}℃`:'');
+      +(best.dew!=null?`<br>${dot(cD)}露点: ${f1(best.dew)}℃`:'')+(best.out!=null?`<br>${dot(cO)}外の気温: ${f1(best.out)}℃`:'')
+      +(best.risk?'<br>⚠ 結露注意':'')+(sensor&&best.cpu!=null?`<br>Pi の CPU: ${f1(best.cpu)}℃`:'');
     tip.style.display='block';const tw=tip.offsetWidth;
     tip.style.left=Math.max(8,Math.min(r.left+window.scrollX+xx-tw/2,window.innerWidth-tw-8))+'px';
     tip.style.top=(r.top+window.scrollY+Tp-tip.offsetHeight+4)+'px';};
