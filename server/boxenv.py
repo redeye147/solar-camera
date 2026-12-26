@@ -4,7 +4,8 @@
   - check(now): 危ないときだけ LINE で知らせる（check_rpi.py が毎時呼ぶ）
       箱の温度 55℃ 以上 / 結露の心配が 1 時間続く / センサーが無いときは CPU 75℃ 以上
       結露の心配 = 湿度 90% 以上、または 箱の温度と露点の差が 3℃ 未満、
-                   または 外の気温が箱の中の露点より低い（壁やふたの内側に結露しやすい）
+                   または 外の気温が箱の中の露点より低い（壁やふたの内側に結露しやすい。
+                   箱が外気より 12℃ 以上暖かいときは、壁も暖かいとみなしてこの判定はしない）
       外の気温は Open-Meteo（日報の天気と同じ）から毎時取って ~/archive/outdoor_temp.json に貯める
       戻ったら [復旧] を 1 回送る（同じ通知は繰り返さない）
   - daily_line(now): 日報の 1 行（直近 24 時間の最高・最低、結露の心配があった時間）
@@ -30,6 +31,8 @@ CPU_HOT, CPU_HOT_OK = 75, 68        # センサーが無いときの CPU 温度�
 HUM_WET, HUM_WET_OK = 90, 85        # 湿度（%）: 結露の心配 / 戻ったとみなす
 DEW_SPREAD, DEW_SPREAD_OK = 3, 5    # 箱の温度 − 露点（℃）: これ未満で結露の心配 / これ以上で戻った
 WALL_OK = 2                         # 外の気温が露点よりこれ以上高ければ、壁の結露の心配なし
+WALL_COUPLED = 12                   # 箱が外気よりこれ以上暖かいときは、外気での判定をしない
+                                    # （屋内に置いている・機器の熱で壁も暖かい。壁は外気ほど冷えない）
 WET_MINUTES = 60                    # 結露の心配がこの時間ずっと続けば知らせる
 FRESH_MINUTES = 30                  # これより古い値では判定しない（Pi の停止は別に知らせる）
 
@@ -109,7 +112,12 @@ def dew_risk(temp, hum, out):
     if temp is None or hum is None:
         return False
     td = dewpoint(temp, hum)
-    return hum >= HUM_WET or temp - td < DEW_SPREAD or (out is not None and out < td)
+    return hum >= HUM_WET or temp - td < DEW_SPREAD or wall_cold(temp, td, out)
+
+
+def wall_cold(temp, td, out, margin=0):
+    """外気で冷えた壁が露点を下回りそうか。箱が外気よりずっと暖かいときは判定しない。"""
+    return out is not None and temp - out < WALL_COUPLED and out < td + margin
 
 
 def fmt_minutes(m):
@@ -160,7 +168,7 @@ def judge(now, path=None, outdoor=None):
         wet = len(win) >= WET_MINUTES // 5 - 1 and all(win)
         td, out = dewpoint(temp, hum), outdoor_at(t, table)
         good = (hum < HUM_WET_OK and temp - td >= DEW_SPREAD_OK
-                and (out is None or out >= td + WALL_OK))
+                and not wall_cold(temp, td, out, WALL_OK))
         text = (f"箱の中で結露の心配（箱 {temp:.0f}℃・湿度 {hum:.0f}%・露点 {td:.0f}℃"
                 + (f"・外 {out:.0f}℃" if out is not None else "") + "）")
         st["wet"] = (wet, good, text, "🟡 結露の心配")
