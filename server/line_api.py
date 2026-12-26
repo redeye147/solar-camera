@@ -72,10 +72,11 @@ def send_messages(msgs):
     return False
 
 
-def notify(subject, body, fallback_mail=True):
-    """監視システムの通知: 設定があれば LINE へ直接、無ければメール（GAS が LINE へ転送）。"""
+def notify(subject, body, fallback_mail=True, line=None):
+    """監視システムの通知: 設定があれば LINE へ直接、無ければメール（GAS が LINE へ転送）。
+    line を渡すと、LINE にはその短い文だけを送る（詳しくはメールとエラーページ）。"""
     if configured():
-        return send(f"{subject}\n{body}")
+        return send(line or f"{subject}\n{body}")
     if fallback_mail:
         import mailer
         return mailer.send(subject, body)

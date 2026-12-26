@@ -41,11 +41,11 @@ def save(s):
     os.replace(tmp, STATE)
 
 
-def notify(title, text, dry):
+def notify(title, text, dry, line=None):
     if dry:
-        print(f"[通知しない（--dry-run）] {title}\n{text}")
+        print(f"[通知しない（--dry-run）] {title}\n{text}\nLINE: {line}")
         return
-    line_api.notify(title, text, fallback_mail=True)
+    line_api.notify(title, text, fallback_mail=True, line=line)
     if line_api.configured():
         mailer.send(title, text)               # LINE とは別に、記録としてメールにも残す
     first = text.splitlines()[0].lstrip("⚠️✅ ") if text else ""
@@ -72,11 +72,13 @@ def check_alerts(m, s, now, dry):
             if not first and recent and not resolved:
                 notify(f"[緊急] PCS{a['pcs']} {a['level']}",
                        f"⚠️ {a['message']}（{a['occurred']:%m/%d %H:%M} 発生）\n"
-                       f"パワコンが止まっている可能性があります。みえるーぷで確認してください。\n{SITE}", dry)
+                       f"パワコンが止まっている可能性があります。みえるーぷで確認してください。\n{SITE}", dry,
+                       line=f"🔴 PCS{a['pcs']} {a['level']} {a['occurred']:%m/%d %H:%M}\n{a['message']}")
         elif old is False and resolved:
             known[key] = True
             notify(f"[復旧] PCS{a['pcs']} 警報解除",
-                   f"✅ {a['message']}（{a['occurred']:%m/%d %H:%M} 発生）は解除されました", dry)
+                   f"✅ {a['message']}（{a['occurred']:%m/%d %H:%M} 発生）は解除されました", dry,
+                   line=f"✅ PCS{a['pcs']} 警報解除（{a['message']}）")
     # 古い記録は捨てる（ファイルが大きくならないように）
     cutoff = f"{now - timedelta(days=60):%Y-%m-%d}"
     for k in [k for k in known if k[:10] < cutoff]:
@@ -121,9 +123,11 @@ def check_output(m, s, now, dry):
             notify(f"[緊急] PCS{p} 停止の可能性",
                    f"⚠️ PCS{p} の発電量が {t0} から増えていません（{d:+.1f}kWh）。"
                    f"もう一方は {max(others):+.1f}kWh 発電しています。\n"
-                   f"パワコンの停止・ブレーカー断の可能性。みえるーぷで確認してください。\n{SITE}", dry)
+                   f"パワコンの停止・ブレーカー断の可能性。みえるーぷで確認してください。\n{SITE}", dry,
+                   line=f"🔴 PCS{p} 停止の可能性 {now:%H:%M}")
         elif p in stopped and stopped[p] != "再開" and d >= RUN_KWH / 2:
-            notify(f"[復旧] PCS{p} 発電再開", f"✅ PCS{p} の発電量が増え始めました（{stopped[p]} に停止を検出）", dry)
+            notify(f"[復旧] PCS{p} 発電再開", f"✅ PCS{p} の発電量が増え始めました（{stopped[p]} に停止を検出）", dry,
+                   line=f"✅ PCS{p} 発電再開")
             stopped[p] = "再開"
 
 

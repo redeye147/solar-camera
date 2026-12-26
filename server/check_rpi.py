@@ -81,8 +81,7 @@ def main(now=None):
                 f"  2. 接続できない場合は現地で電源を確認\n\n"
                 f"カメラページ：{SITE}")
         if line_api.configured():
-            line_api.send(f"[緊急] 監視カメラ停止の可能性 {now:%m/%d %H:%M}\n"
-                          f"最新画像 {name or 'なし'}・未着 {missed} 回\n{SITE}")
+            line_api.send(f"🔴 撮影停止 {now:%m/%d %H:%M}")
         if mailer.send(f"[緊急] 監視カメラ停止の可能性 {now:%Y/%m/%d %H:%M}", body):
             state.update(alerted=True, alerted_at=f"{now:%Y-%m-%d %H:%M}")
             log("停止アラート送信")
@@ -94,7 +93,7 @@ def main(now=None):
                 f"停止アラート：{state.get('alerted_at', '-')}\n\n"
                 f"カメラページ：{SITE}")
         if line_api.configured():
-            line_api.send(f"[復旧] 監視カメラ撮影再開 {now:%m/%d %H:%M}\n最新画像 {name}\n{SITE}")
+            line_api.send(f"✅ 撮影再開 {now:%m/%d %H:%M}")
         if mailer.send(f"[復旧] 監視カメラ撮影再開 {now:%Y/%m/%d %H:%M}", body):
             state = {"cams": state.get("cams", {})}   # 2 台目からの状態は残す
             log("復旧通知送信")
@@ -146,7 +145,7 @@ def check_other_cameras(now, state, image_dir=IMAGE_DIR, cams=None):
         if missed >= MISS_THRESHOLD and not cs.get("alerted") and not state.get("alerted"):
             msg = f"最新画像 {names[-1] if names else 'なし'}・未着 {missed} 回"
             if line_api.configured():
-                line_api.send(f"[緊急] {label}停止の可能性 {now:%m/%d %H:%M}\n{msg}\n{SITE}")
+                line_api.send(f"🔴 {label}撮影停止 {now:%m/%d %H:%M}")
             if mailer.send(f"[緊急] {label}停止の可能性 {now:%Y/%m/%d %H:%M}",
                            f"{label}の写真が届いていません。\n{msg}\n"
                            f"ほかのカメラは撮れているので、このカメラの電源（PoE）・LAN・IP アドレスを確認してください。\n"
@@ -156,7 +155,7 @@ def check_other_cameras(now, state, image_dir=IMAGE_DIR, cams=None):
                 errlog.record("撮影", f"{label}停止の可能性（未着 {missed} 回）", when=now)
         elif missed < MISS_THRESHOLD and cs.get("alerted"):
             if line_api.configured():
-                line_api.send(f"[復旧] {label}撮影再開 {now:%m/%d %H:%M}\n最新画像 {names[-1]}\n{SITE}")
+                line_api.send(f"✅ {label}撮影再開 {now:%m/%d %H:%M}")
             if mailer.send(f"[復旧] {label}撮影再開 {now:%Y/%m/%d %H:%M}",
                            f"{label}の撮影が再開しました。\n最新画像：{names[-1]}\n{SITE}"):
                 cs.clear()

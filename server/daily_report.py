@@ -111,8 +111,16 @@ def short_summary(text):
     lines = []
     for i in range(0, len(parts), 3):      # 1 行に 3 項目まで
         lines.append("・".join(parts[i:i + 3]))
-    lines.append("⚠️ まだ復旧していません" if (down or sim_down) else "すべて自動で復旧")
+    lines[-1] += " → ⚠️ まだ復旧していません" if (down or sim_down) else " → 自動で復旧"
     return "\n".join(lines)
+
+
+def short_traffic(traffic):
+    """SIM 通信量レポートを 1 行に（例: 📶 SIM 11/07〜12/06 1200MB / 3000MB（40%））。"""
+    m = re.search(r"(\d\d/\d\d〜\d\d/\d\d).*?\n(\d+MB / \d+MB（\d+%）)\s*(⚠️ 80%超え|注意 50%超え)?", traffic)
+    if not m:
+        return traffic.strip().splitlines()[0]
+    return f"📶 SIM {m.group(1)} {m.group(2)}" + (f" {m.group(3)}" if m.group(3) else "")
 
 
 def archive(path, name, now):
@@ -152,13 +160,12 @@ def main(now=None):
                else f"[監視カメラ] レポート {today}")
 
     if line_api.configured():            # LINE は数行のまとめだけ（全件はメールとエラーページ）
-        short = f"{subject}\n"
+        short = ""
         if problems:
-            short += short_summary(problems) + "\n"
+            summ = short_summary(problems)
+            short += f"{'🔴' if '⚠️' in summ else '🟡'} 回線 {now:%m/%d}\n{summ}\n"
         if traffic:
-            short += f"{traffic}\n"
-        if problems:
-            short += "詳しくはメニュー「エラー」"
+            short += short_traffic(traffic) + "\n"
         line_api.send(short.rstrip())
     if mailer.send(subject, body):
         print("メール送信成功")
