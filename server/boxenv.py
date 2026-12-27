@@ -136,9 +136,9 @@ def daily_line(now=None, path=None, outdoor=None):
     ts = [r[2] for r in rs if r[2] is not None]
     hs = [r[3] for r in rs if r[3] is not None]
     if ts:
-        line = f"🌡 箱 最高 {max(ts):.0f}℃・最低 {min(ts):.0f}℃"
+        line = f"🌡 箱 {max(ts):.0f}℃/{min(ts):.0f}℃"
         if hs:
-            line += f"／湿度 最高 {max(hs):.0f}%"
+            line += f"・湿度 最高{max(hs):.0f}%"
             table = load_outdoor() if outdoor is None else outdoor
             risky = sum(1 for r in rs if dew_risk(r[2], r[3], outdoor_at(r[0], table))) * 5
             if risky >= 30:
