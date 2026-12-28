@@ -65,7 +65,7 @@ svg text{font-family:"Noto Sans CJK JP",sans-serif}
 </table></div></div>
 
 <h2>2. つながり（電源・LAN・USB）</h2>
-<svg viewBox="0 0 760 200" width="92%">
+<svg viewBox="0 0 760 252" width="80%" style="display:block;margin:0 auto">
  <defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8z" fill="#c0392b"/></marker>
  <marker id="b" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8z" fill="#1565c0"/></marker>
  <marker id="g" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8z" fill="#777"/></marker></defs>
@@ -98,7 +98,10 @@ svg text{font-family:"Noto Sans CJK JP",sans-serif}
  <rect x="620" y="180" width="0" height="0"/>
  <text x="700" y="100" font-size="9.5" fill="#555">LTE</text>
  <rect x="400" y="194" width="0" height="0"/>
- <text x="560" y="196" font-size="9.5" fill="#1565c0">⑤ → カメラ 192.168.1.101（LAN＋電気）</text>
+ <line x1="455" y1="188" x2="455" y2="214" stroke="#1565c0" stroke-width="3" marker-end="url(#b)"/>
+ <text x="464" y="206" font-size="9.5" fill="#1565c0">LAN（電気も一緒に送る PoE）</text>
+ <rect x="390" y="216" width="130" height="32" rx="5" fill="#fff8e1" stroke="#f9a825"/><text x="455" y="230" text-anchor="middle">🎥 カメラ</text><text x="455" y="243" text-anchor="middle" font-size="9">192.168.1.101（箱の外）</text>
+ <text x="540" y="236" font-size="9" fill="#555">2 台目以降も ⑤ の空きポートへ（192.168.1.102〜）</text>
  <text x="530" y="40" font-size="9.5" fill="#777">⑪ センサー → Pi のピン</text>
  <text x="130" y="80" font-size="9.5" fill="#c0392b">毎晩切れるのは ⑫ → Pi だけ</text>
  </g>
