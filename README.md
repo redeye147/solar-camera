@@ -291,6 +291,10 @@ tail ~/solar/update.log                    # 実行の記録
 - 使い回し中か確認: `ssh -o ControlPath=~/.ssh/solar-conoha.sock -O check x`（`Master running` と出れば使い回し中）
 - `status.sh`・`server/deploy.sh`・`auto_update.sh` の健康診断は回数が少ないので、毎回新しく接続する
 
+## 現地の保守メモ（箱に入れる紙）
+
+`docs/maintenance.html`（印刷用 `docs/maintenance.pdf`、A4 2 枚）: 箱の中の配置・つながり・タイマーの設定・ネットワーク・センサーの配線・毎日の動き・現地で困ったとき・点検の記録。パスワードは書かない。機器や設定を変えたら直して印刷し直す。
+
 ## 保守記録
 
 現地の機器やデータに関わる出来事。データを見るときに参照する。
