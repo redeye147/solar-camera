@@ -20,9 +20,10 @@ API = "https://api.line.me/v2/bot/message/"
 BOT = "https://api.line.me/v2/bot/"
 SITE = "https://solar.redeye-lab.com"
 MENU_IMAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "richmenu.png")
-# メニューのボタン（左から。画像 2500x843 を 4 等分）
-MENU = [("カメラ", f"{SITE}/"), ("発電量グラフ", f"{SITE}/power.html"),
-        ("エラー", f"{SITE}/errors.html"), ("今日の詳細", f"{SITE}/report.html")]
+# メニューのボタン（2 段 × 3 列。上の段の左から。画像 2500x1686 を 6 等分。None は空き）
+MENU = [("今の状態", f"{SITE}/status.html"), ("カメラ", f"{SITE}/"), ("発電量グラフ", f"{SITE}/power.html"),
+        ("エラー", f"{SITE}/errors.html"), ("今日の詳細", f"{SITE}/report.html"), None]
+MENU_COLS, MENU_W, MENU_H = 3, 2500, 1686
 MAX_TEXT = 4900                     # LINE の1吹き出しは 5000 文字まで
 
 
@@ -98,12 +99,13 @@ def richmenu():
         print(f"LINE の設定がありません（{CONF}）")
         return False
     t = c["token"]
-    w = 2500 // len(MENU)
-    menu = {"size": {"width": 2500, "height": 843}, "selected": True,
+    rows = (len(MENU) + MENU_COLS - 1) // MENU_COLS
+    w, h = MENU_W // MENU_COLS, MENU_H // rows
+    menu = {"size": {"width": MENU_W, "height": MENU_H}, "selected": True,
             "name": "solar-menu", "chatBarText": "メニュー",
-            "areas": [{"bounds": {"x": i * w, "y": 0, "width": w, "height": 843},
-                       "action": {"type": "uri", "label": name, "uri": uri}}
-                      for i, (name, uri) in enumerate(MENU)]}
+            "areas": [{"bounds": {"x": (i % MENU_COLS) * w, "y": (i // MENU_COLS) * h, "width": w, "height": h},
+                       "action": {"type": "uri", "label": b[0], "uri": b[1]}}
+                      for i, b in enumerate(MENU) if b]}
     try:
         old = [m["richMenuId"] for m in _call("GET", BOT + "richmenu/list", t).get("richmenus", [])]
         mid = _call("POST", BOT + "richmenu", t, json.dumps(menu).encode())["richMenuId"]
@@ -118,7 +120,7 @@ def richmenu():
     except Exception as e:
         print(f"メニューの設定に失敗: {type(e).__name__}: {e}")
         return False
-    print(f"メニューを設定しました（{' / '.join(n for n, _ in MENU)}）。"
+    print(f"メニューを設定しました（{' / '.join(b[0] for b in MENU if b)}）。"
           "LINE のトーク画面を開き直すと下に出ます")
     return True
 

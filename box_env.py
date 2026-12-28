@@ -15,11 +15,15 @@
   python3 box_env.py            測って送る（通常は cron から）
   python3 box_env.py --print    測った値を表示するだけ（送らない）
   python3 box_env.py --install  crontab に登録（何度実行しても1行だけ）
+  python3 box_env.py --status   「今の状態」ページに送る Pi の状態を表示するだけ（送らない）
+
+あわせて、Pi の状態（起動時刻・回線・SIM の電波・今月の通信量・再送待ち）を
+ConoHa の ~/archive/pi_status.json に送る（「今の状態」ページ用。回線の名前や IP は送らない）。
 
 センサーの配線（Pi のピン番号）: 3.3V=1番、SDA=3番、SCL=5番、GND=6番（または9番）
 I2C を有効にする: sudo raspi-config nonint do_i2c 0 （そのあと再起動）
 """
-import fcntl, os, struct, subprocess, sys, time
+import fcntl, json, os, struct, subprocess, sys, time
 from datetime import datetime
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -193,6 +197,60 @@ def send_pending():
     return False
 
 
+def _run(cmd, timeout=10):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout
+    except Exception:
+        return ""
+
+
+def pi_status(now=None):
+    """「今の状態」ページ用の Pi の状態。取れないものは入れない。"""
+    now = now or datetime.now()
+    st = {"time": f"{now:%Y-%m-%d %H:%M}"}
+    try:
+        with open("/proc/uptime") as f:
+            boot = now.timestamp() - float(f.read().split()[0])
+        st["boot"] = datetime.fromtimestamp(boot).strftime("%Y-%m-%d %H:%M")
+    except (OSError, ValueError):
+        pass
+    dev = ""
+    for l in _run(["ip", "route", "show", "default"]).splitlines():
+        if " dev " in l:
+            dev = l.split(" dev ")[1].split()[0]
+            break
+    st["link"] = {"wwan0": "SIM", "ppp0": "SIM（PPP）", "eth0": "LAN"}.get(dev, "なし" if not dev else "その他")
+    for l in _run(["sudo", "-n", "mmcli", "-m", "any", "-K"]).splitlines():
+        k, _, v = l.partition(":")
+        k, v = k.strip(), v.strip()
+        if k == "modem.generic.signal-quality.value" and v.isdigit():
+            st["signal"] = int(v)
+        elif k == "modem.generic.access-technologies.value[1]" and v not in ("", "--"):
+            st["tech"] = v.upper()
+    try:
+        import monthly_traffic as mt
+        start = mt.period_start(now.date())
+        daily = mt.daily_traffic(mt.IFACE)
+        st["traffic_mb"] = round(sum(a + b for d, (a, b) in daily.items() if d >= start) / mt.MB)
+        st["traffic_limit"] = mt.LIMIT_MB
+        st["traffic_from"] = f"{start:%m/%d}"
+    except Exception:
+        pass
+    try:
+        st["retry"] = len([f for f in os.listdir(os.path.join(BASE, "retry")) if f.endswith(".jpg")])
+    except OSError:
+        st["retry"] = 0
+    return st
+
+
+def send_status(st):
+    import conoha_ssh
+    r = conoha_ssh.ssh("mkdir -p ~/archive && cat > ~/archive/pi_status.json.tmp"
+                       " && mv ~/archive/pi_status.json.tmp ~/archive/pi_status.json",
+                       data=json.dumps(st, ensure_ascii=False))
+    return conoha_ssh.ok(r)
+
+
 def install():
     cur = subprocess.run(["crontab", "-l"], capture_output=True, text=True).stdout
     lines = [l for l in cur.splitlines() if l.strip() and "box_env.py" not in l]
@@ -206,6 +264,8 @@ def main():
     if "--install" in sys.argv:
         return install()
     line = measure()
+    if "--status" in sys.argv:
+        return print(json.dumps(pi_status(), ensure_ascii=False, indent=1))
     if "--print" in sys.argv:
         _, cpu, t, h, name = line.split(",")
         print(f"CPU {cpu or '-'}℃ / 箱 " + (f"{t}℃・湿度 {h or '-'}%（{name}）" if name
@@ -217,7 +277,11 @@ def main():
     except BlockingIOError:
         return
     append_pending(line)
-    send_pending()
+    if send_pending():
+        try:
+            send_status(pi_status())
+        except Exception as e:
+            print(f"状態の送信に失敗: {e}")
 
 
 if __name__ == "__main__":
