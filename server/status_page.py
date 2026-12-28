@@ -10,6 +10,10 @@
 
 /var/www/html/solar/status.json に書く。公開ページなので IP・回線の名前は入れない。
 
+あわせて Pi の起動時刻の変化を ~/archive/pi_boots.jsonl に残す。毎晩の電源断（2:50〜3:20 の起動）
+以外の起動は「予定外の再起動」。回線の見張りの再起動でもなければ、エラー履歴（種類「再起動」）に残し、
+日報に ⚠️ を出す（ウォッチドッグの再起動・停電・手動など）。
+
 使い方: python3 status_page.py          作る
         python3 status_page.py --print  作らずに表示する
 """
@@ -20,6 +24,8 @@ HOME = os.path.expanduser("~")
 OUT = "/var/www/html/solar/status.json"
 PI_STATUS = os.path.join(HOME, "archive/pi_status.json")
 PI_STALE_MIN = 15          # Pi からの連絡がこれより古ければ ❌
+BOOTS = os.path.join(HOME, "archive/pi_boots.jsonl")
+NET_ALERTS = ("/var/www/html/solar/network_alert.txt", os.path.join(HOME, "archive/network_alert.log"))
 OK, WARN, NG, NA = "ok", "warn", "ng", "na"
 
 
@@ -63,6 +69,9 @@ def pi_items(now, path=PI_STATUS):
     items = [("Pi", OK if alive else NG,
               f"最後の連絡 {hm(t, now)}（{ago(t, now)}）" + (f"・起動 {hm(boot, now)}" if boot else "")
               + ("" if alive else "\n連絡がありません（回線断・停止の可能性）"))]
+    ub = unplanned_boots(now - timedelta(hours=24))
+    if alive and ub:
+        items[0] = ("Pi", WARN, items[0][2] + f"\n予定外の再起動 {len(ub)} 回（{'・'.join(f'{x:%H:%M}' for x in ub[-3:])}）")
     link = st.get("link", "")
     detail = link + "".join(f"・{x}" for x in [st.get("tech"), f"電波 {st['signal']}%" if "signal" in st else None] if x)
     if not alive:
@@ -177,6 +186,64 @@ def build(now=None):
             "items": [{"name": n, "level": l, "text": t} for n, l, t in items]}
 
 
+def boot_reason(boot, alerts=NET_ALERTS):
+    """起動の理由。毎晩の電源断・回線の見張りの再起動・原因不明 のどれか。"""
+    hm = boot.hour * 60 + boot.minute
+    if 2 * 60 + 50 <= hm <= 3 * 60 + 20:
+        return "毎晩の電源断"
+    lo, hi = f"{boot - timedelta(minutes=20):%Y-%m-%d %H:%M}", f"{boot + timedelta(minutes=5):%Y-%m-%d %H:%M}"
+    for path in alerts:
+        try:
+            with open(path, encoding="utf-8") as f:
+                if any("再起動します" in l and lo <= l[:16] <= hi for l in f):
+                    return "回線の見張り"
+        except OSError:
+            pass
+    return "原因不明"
+
+
+def track_boot(path=PI_STATUS, boots=BOOTS, alerts=NET_ALERTS, record=None):
+    """Pi の起動時刻が変わっていたら記録する。予定外（原因不明）ならエラー履歴にも残す。"""
+    boot = _t((_load(path, {}) or {}).get("boot"))
+    if not boot:
+        return None
+    last = None
+    try:
+        with open(boots, encoding="utf-8") as f:
+            for l in f:
+                last = json.loads(l)
+    except (OSError, ValueError):
+        pass
+    lb = _t(last.get("boot")) if last else None
+    if lb and abs((boot - lb).total_seconds()) <= 180:     # 同じ起動（計算の誤差 1〜2 分）
+        return None
+    reason = boot_reason(boot, alerts)
+    with open(boots, "a", encoding="utf-8") as f:
+        f.write(json.dumps({"boot": f"{boot:%Y-%m-%d %H:%M}", "reason": reason}, ensure_ascii=False) + "\n")
+    if reason == "原因不明" and last is not None:          # 初めての記録は数えない
+        if record is None:
+            import errlog
+            record = errlog.record
+        record("再起動", f"予定外の再起動（{boot:%m/%d %H:%M} 起動・原因不明：固まった・停電・手動など）",
+               when=boot)
+    return reason
+
+
+def unplanned_boots(since, boots=BOOTS):
+    """since 以降の予定外（原因不明）の起動時刻の一覧。"""
+    out = []
+    try:
+        with open(boots, encoding="utf-8") as f:
+            for l in f:
+                b = json.loads(l)
+                t = _t(b.get("boot"))
+                if t and t >= since and b.get("reason") == "原因不明":
+                    out.append(t)
+    except (OSError, ValueError):
+        pass
+    return out
+
+
 def write(data, out=OUT):
     tmp = out + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
@@ -193,3 +260,7 @@ if __name__ == "__main__":
             print(f"{mark[i['level']]} {i['name']}  {i['text']}")
     else:
         write(d)
+        try:
+            track_boot()
+        except Exception as e:
+            print(f"起動の記録に失敗: {e}")

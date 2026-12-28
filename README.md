@@ -45,6 +45,7 @@
 | `setup_site_network.sh` | 現場（ルーター無し）用に eth0 の予備固定IPプロファイルを作成 |
 | `setup_modem_delay.sh` | ModemManager の起動を遅らせ、起動直後に SIM がつながらない問題を防ぐ |
 | `setup_persistent_journal.sh` | システムのログを SD カードに残し（上限50MB）、再起動後も USB 切断・電圧低下などの原因を調べられるようにする。`--undo` で元に戻す |
+| `setup_watchdog.sh` | Pi のハードウェア・ウォッチドッグを有効にする（`sudo ./setup_watchdog.sh`、1 回だけ。`--undo` で戻す、`--status` で確認）。Pi が固まって 15 秒合図が無ければ強制的に再起動。毎晩の電源断（2:50〜3:20 の起動）以外の起動は ConoHa の `status_page.py` が `~/archive/pi_boots.jsonl` に残し、回線の見張りの再起動でなければ「予定外の再起動」としてエラー履歴と日報の ⚠️ に出す |
 | `power_cut_prepare.sh` | 毎日 2:40 に SD カードを読み取り専用にし、タイマーコンセントの電源断を待つ（来なければ自分で再起動） |
 | `auto_update.sh` | 毎日 21:30 に GitHub の main を自動適用。更新前の健康診断・文法チェック、更新後の健康診断とログのエラー確認を行い、だめなら自動で元の版に戻す（`--install` で cron 登録、`.no_auto_update` で一時停止） |
 | `setup_power_timer.sh` | crontab の毎日の再起動を `power_cut_prepare.sh` 方式に切り替える（`--revert` で元に戻す） |
