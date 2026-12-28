@@ -401,6 +401,13 @@ def system_section(today, warnings, pcs_known=True, pcs_compared=True):
         warnings.append(f"⚠️ 回線の異常記録 {net} 件（メニュー「エラー」参照）")
     if upd:
         warnings.append(f"⚠️ 自動更新の問題 {upd} 件（メニュー「エラー」参照）")
+    try:                                                 # 予定外の再起動（ウォッチドッグ・停電・手動など）
+        import status_page
+        ub = status_page.unplanned_boots(datetime.now() - timedelta(hours=24))
+        if ub:
+            warnings.append(f"⚠️ 予定外の再起動 {len(ub)} 回（{'・'.join(f'{t:%H:%M}' for t in ub[-3:])}）")
+    except Exception:
+        pass
     try:
         with open(RPI_STATE) as f:
             if json.load(f).get("alerted"):
