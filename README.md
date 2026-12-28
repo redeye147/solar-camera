@@ -36,7 +36,7 @@
 | `capture.py` | RTSPカメラから1枚撮影し、リサイズ・JPEG圧縮してConoHaへSCP転送（複数台対応。`--all` で全台） |
 | `cameras.py` | カメラの一覧（`config.py` の `CAMERAS`。無ければ従来の1台）。`python3 cameras.py` で確認 |
 | `poll.py` | ConoHa上の `trigger` ファイルの有無を確認し、存在すれば手動撮影を実行 |
-| `box_env.py` | 5分ごとに Pi の CPU 温度と、I2C の温湿度センサー（SHT31/SHT35・SHT40/SHT41/SHT45・BME280。つなぐだけで自動認識）の箱の温度・湿度を測り、ConoHa の `~/archive/box_env.csv` へ送る（回線断のあいだは貯めておく）。`--print` で表示だけ、`--install` で cron 登録（`server/deploy.sh` が自動で行う）。配線: 3.3V=1番・SDA=3番・SCL=5番・GND=6番ピン。I2C は `sudo raspi-config nonint do_i2c 0` で有効化して再起動 |
+| `box_env.py` | 5分ごとに Pi の CPU 温度と、I2C の温湿度センサー（SHT31/SHT35・SHT40/SHT41/SHT45・BME280。つなぐだけで自動認識）の箱の温度・湿度を測り、ConoHa の `~/archive/box_env.csv` へ送る（回線断のあいだは貯めておく）。あわせて Pi の状態（起動時刻・回線・SIM の電波・今月の通信量・再送待ち）を `~/archive/pi_status.json` に送る（「今の状態」ページ用。`--status` で表示だけ）。`--print` で表示だけ、`--install` で cron 登録（`server/deploy.sh` が自動で行う）。配線: 3.3V=1番・SDA=3番・SCL=5番・GND=6番ピン。I2C は `sudo raspi-config nonint do_i2c 0` で有効化して再起動 |
 | `check_network.py` | eth0の疎通を監視し、切断時にNetworkManagerで自動復旧。SIM が PPP 方式（ppp0）でつながったときは、30分ごとに QMI 方式（wwan0）へつなぎ直す（毎時0分の前後は避ける） |
 | `monthly_composite.py` | 当月の毎日12:00画像をグリッド合成し、月次サマリー画像を生成 |
 | `monthly_traffic.py` | SIM(wwan0)の通信量を課金期間でvnstat集計しレポート転送 |
@@ -157,6 +157,7 @@ Raspberry Pi の crontab：
 | `server/pcs_watch.py` | パワコンの停止の見張り: みえるーぷの新しい警報（毎晩の DC入力不足電圧以外）と解除、10〜15時に片方の PCS だけ発電量が90分ほぼ増えていないときに、すぐ LINE（＋記録のメール）で知らせる。`--dry-run` で警報と今日の PCS ごとの発電量を表示 | `*/30 6-18 * * *` |
 | `server/errlog.py` | エラー履歴（`errors.html`、直近30件）。Pi の異常ログと、撮影停止・PCS の警報・撮影の欠けを集め、IP アドレスや回線の名前を消して `errors.json` に書く。`check_rpi.py` が毎時更新。`--print` で一覧表示 | - |
 | `server/boxenv.py` | 箱の温度・湿度の判定とグラフ用データ（`/var/www/html/solar/box_env.json`、30分ごとの平均・30日分。毎時更新、`--chart` で今すぐ作る）。発電量ページの「箱の中の温度・湿度」に 2日・7日・30日で表示。露点（温度と湿度から計算）と外の気温（Open-Meteo、`~/archive/outdoor_temp.json`）も表示し、湿度 90% 以上・露点との差 3℃ 未満・外気が露点より低い、のどれかが 1 時間続くと「結露の心配」で通知。日報の 🌡 行に「結露注意 N時間」。check_rpi.py が毎時呼び、箱 55℃以上・湿度 90%以上が1時間・（センサーが無いときは）CPU 75℃以上で LINE に [要確認]、戻ったら [復旧]。日報に「🌡 箱 25℃/15℃・湿度 最高35%」（センサーが無ければ「🌡 Pi 最高（CPU）」）の1行 |
+| `server/status_page.py` + `status.html` | 「今の状態」ページ（LINE メニュー左上）。5 分ごと（cron）に Pi の連絡・カメラ・PCS・箱・回線・SIM 通信量・今日の異常をまとめて `/var/www/html/solar/status.json` に書く。Pi から 15 分以上連絡が無いと ❌。`--print` で表示だけ |
 | `server/line_api.py` | ConoHa から LINE（Messaging API）へ直接送る。`~/.solar_line.conf`（chmod 600、`--setup` で作成）があるときだけ使い、日報・月報は LINE へ直接、異常ログ・撮影停止/復旧はメールと LINE の両方へ。設定が無ければ今までどおりメール → GAS。`--test` で送信テスト、`--richmenu` でトーク画面の下のメニュー（`server/richmenu.png`：カメラ・発電量グラフ・エラー・今日の詳細）を設定。異常ログは LINE には「何が何回・復旧したか」の数行だけ送り、全件はメールとエラーページ | - |
 | `server/line_monthly_report.py` | LINE 用の月報（毎月1日に前の月の分）: 発電量・金額・過去3年の同じ月との比較・PCS ごと・日射量〔Open-Meteo〕と雨の日数・エラーの種類と回数・考察（数字から決まった規則で作る文）。エラーは多い順に3種類まで。`--dry-run`・`--month YYYY-MM` | `5 20 1 * *` |
 | `server/mieloop_archive.py` | みえるーぷの日別データ（発電量・金額・日射量・気温・PCS ごとの発電量）を `~/archive/mieloop_daily.csv` に保存（みえるーぷの古いデータは消えていくため）。毎日直近7日を取り直す。初回は `--backfill` で残っている過去の分を1年ずつさかのぼって保存。あわせて発電量グラフ用の `power_monthly.json` を作る（`--chart` でそれだけ作り直す） | `15 20 * * *` |

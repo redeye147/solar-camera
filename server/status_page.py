@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""「今の状態」ページ（status.html）のデータを作る。ConoHa で 5 分ごと（cron）。
+
+集めるもの（どれも ConoHa にすでにあるもの）:
+  - Pi の状態: ~/archive/pi_status.json（Pi の box_env.py が 5 分ごとに送る）
+  - カメラ: 最新の写真と、撮影停止アラート（check_rpi.py の状態）
+  - PCS: pcs_watch.py の今日の記録（30 分ごと）と、警報・停止の状態
+  - 箱: ~/archive/box_env.csv の最新の値と、結露・高温の状態（boxenv.py）
+  - 異常: errors.json の今日の件数
+
+/var/www/html/solar/status.json に書く。公開ページなので IP・回線の名前は入れない。
+
+使い方: python3 status_page.py          作る
+        python3 status_page.py --print  作らずに表示する
+"""
+import json, os, sys
+from datetime import datetime, timedelta
+
+HOME = os.path.expanduser("~")
+OUT = "/var/www/html/solar/status.json"
+PI_STATUS = os.path.join(HOME, "archive/pi_status.json")
+PI_STALE_MIN = 15          # Pi からの連絡がこれより古ければ ❌
+OK, WARN, NG, NA = "ok", "warn", "ng", "na"
+
+
+def _load(path, default=None):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def _t(s):
+    try:
+        return datetime.strptime(s, "%Y-%m-%d %H:%M")
+    except (TypeError, ValueError):
+        return None
+
+
+def ago(t, now):
+    m = int((now - t).total_seconds() // 60)
+    if m < 1:
+        return "たった今"
+    if m < 60:
+        return f"{m}分前"
+    if m < 60 * 24:
+        return f"{m // 60}時間前"
+    return f"{m // (60 * 24)}日前"
+
+
+def hm(t, now):
+    return f"{t:%H:%M}" if t.date() == now.date() else f"{t.month}/{t.day} {t:%H:%M}"
+
+
+def pi_items(now, path=PI_STATUS):
+    st = _load(path, {}) or {}
+    t = _t(st.get("time"))
+    if not t:
+        return [("Pi", NG, "連絡の記録がありません")], None
+    alive = now - t <= timedelta(minutes=PI_STALE_MIN)
+    boot = _t(st.get("boot"))
+    items = [("Pi", OK if alive else NG,
+              f"最後の連絡 {hm(t, now)}（{ago(t, now)}）" + (f"・起動 {hm(boot, now)}" if boot else "")
+              + ("" if alive else "\n連絡がありません（回線断・停止の可能性）"))]
+    link = st.get("link", "")
+    detail = link + "".join(f"・{x}" for x in [st.get("tech"), f"電波 {st['signal']}%" if "signal" in st else None] if x)
+    if not alive:
+        items.append(("回線", NA, f"{detail}（{hm(t, now)} の時点）"))
+    elif link == "なし":
+        items.append(("回線", NG, "外につながっていません"))
+    elif "PPP" in link or (st.get("signal") is not None and st["signal"] < 20):
+        items.append(("回線", WARN, detail))
+    else:
+        items.append(("回線", OK, detail))
+    if "traffic_mb" in st:
+        lim = st.get("traffic_limit") or 0
+        pct = st["traffic_mb"] / lim * 100 if lim else 0
+        items.append(("SIM通信量", WARN if pct > 80 else OK,
+                      f"{st['traffic_from']}から {st['traffic_mb']:,}MB / {lim:,}MB（{pct:.0f}%）"))
+    if st.get("retry"):
+        items.append(("再送待ち", WARN, f"送れていない写真 {st['retry']} 枚（つながれば自動で送る）"))
+    return items, alive
+
+
+def camera_items(now):
+    import check_rpi
+    name, t = check_rpi.latest_image()
+    state = _load(check_rpi.STATE, {}) or {}
+    if not name:
+        return [("カメラ", NG, "写真がありません")]
+    txt = f"最後の写真 {hm(t, now)}（{ago(t, now)}）"
+    if state.get("alerted"):
+        return [("カメラ", NG, txt + "\n撮影停止のお知らせ中")]
+    cams = state.get("cams", {})
+    bad = [k for k, v in cams.items() if v.get("alerted")]
+    if bad:
+        return [("カメラ", WARN, txt + f"\nカメラ{'・'.join(bad)} が撮影停止")]
+    return [("カメラ", OK, txt)]
+
+
+def pcs_items(now):
+    import pcs_watch
+    s = _load(pcs_watch.STATE, {}) or {}
+    bad = []
+    for k, resolved in (s.get("alerts") or s.get("known") or {}).items():
+        try:
+            t = datetime.strptime(k[:16], "%Y-%m-%d %H:%M")
+        except ValueError:
+            continue
+        if resolved is False and now - t < timedelta(days=pcs_watch.ALERT_DAYS):
+            bad.append(f"PCS{k.split('|')[1]} 警報")
+    day = s.get("day") or {}
+    if day.get("date") == now.date().isoformat():
+        bad += [f"PCS{p} 停止の可能性（{t}）" for p, t in (day.get("stopped") or {}).items() if t != "再開"]
+    samples = (day.get("samples") or []) if day.get("date") == now.date().isoformat() else []
+    if samples:
+        t, vals = samples[-1]
+        total = sum(v or 0 for v in vals.values())
+        txt = (f"今日 {total:.1f}kWh（" + "・".join(f"PCS{p} {v:g}" for p, v in sorted(vals.items()))
+               + f"）{t} 時点")
+    elif 6 <= now.hour < 19:
+        txt = "今日の値はまだありません（30 分ごとに取得）"
+    else:
+        txt = "夜間（発電なし）"
+    if bad:
+        return [("PCS", NG, txt + "\n" + "・".join(bad))]
+    return [("PCS", OK, txt)]
+
+
+def box_items(now):
+    import boxenv
+    rs = [r for r in boxenv.rows(now - timedelta(minutes=boxenv.FRESH_MINUTES)) if r[0] <= now]
+    state = boxenv.load_state()
+    if not rs:
+        return [("箱", NA, "新しい値がありません")]
+    t, cpu, temp, hum, name = rs[-1]
+    if temp is None:
+        return [("箱", NG if state.get("hot") else OK, f"センサーなし・Pi の CPU {cpu:.0f}℃")]
+    out = boxenv.outdoor_at(t, boxenv.load_outdoor())
+    td = boxenv.dewpoint(temp, hum)
+    risk = boxenv.dew_risk(temp, hum, out)
+    txt = f"{temp:.0f}℃・湿度 {hum:.0f}%・" + ("⚠ 結露の心配" if risk else "結露の心配なし")
+    if td is not None:
+        txt += f"（露点 {td:.0f}℃" + (f"・外 {out:.0f}℃" if out is not None else "") + "）"
+    lvl = NG if state.get("hot") else WARN if (state.get("wet") or risk) else OK
+    return [("箱", lvl, txt)]
+
+
+def error_items(now):
+    import errlog
+    items = (_load(errlog.OUT, {}) or {}).get("items", [])
+    today = [i for i in items if i.get("t", "").startswith(now.strftime("%Y-%m-%d")) and not i.get("ok")]
+    if today:
+        return [("今日の異常", WARN, f"{len(today)} 件（最後 {today[0]['t'][11:16]}：{today[0]['text'][:40]}）")]
+    return [("今日の異常", OK, "なし")]
+
+
+def build(now=None):
+    now = now or datetime.now()
+    items = []
+    pi, alive = pi_items(now)
+    items += pi[:1]
+    for f in (camera_items, pcs_items, box_items):
+        try:
+            items += f(now)
+        except Exception as e:
+            items.append((f.__name__.split("_")[0], NA, f"取得できません（{type(e).__name__}）"))
+    items += pi[1:]
+    try:
+        items += error_items(now)
+    except Exception:
+        pass
+    worst = NG if any(i[1] == NG for i in items) else WARN if any(i[1] == WARN for i in items) else OK
+    head = {OK: "すべて正常", WARN: "確認したいことがあります", NG: "異常があります"}[worst]
+    return {"updated": f"{now:%Y-%m-%d %H:%M}", "level": worst, "head": head,
+            "items": [{"name": n, "level": l, "text": t} for n, l, t in items]}
+
+
+def write(data, out=OUT):
+    tmp = out + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
+    os.replace(tmp, out)
+
+
+if __name__ == "__main__":
+    d = build()
+    if "--print" in sys.argv:
+        mark = {OK: "✅", WARN: "⚠️", NG: "❌", NA: "ー"}
+        print(f"{d['head']}（{d['updated']} 時点）")
+        for i in d["items"]:
+            print(f"{mark[i['level']]} {i['name']}  {i['text']}")
+    else:
+        write(d)

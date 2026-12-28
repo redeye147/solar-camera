@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>今の状態</title>
+<style>
+:root{--bg:#111;--card:#1a1a1a;--line:#333;--text:#eee;--text2:#9c9c9c;--ok:#6fcf7f;--warn:#ffb74d;--ng:#ff6b6b;--na:#777;--link:#7af;}
+body{background:var(--bg);color:var(--text);font-family:sans-serif;margin:0;padding:16px;}
+.wrap{max-width:640px;margin:0 auto;}
+h1{font-size:1.1em;color:#aaa;margin:0 0 4px;text-align:center;font-weight:600;}
+.upd{font-size:12px;color:var(--text2);text-align:center;margin-bottom:12px;}
+.head{border-radius:10px;padding:14px;text-align:center;font-size:20px;font-weight:700;margin-bottom:12px;}
+.head.ok{background:#1d3a24;color:var(--ok);} .head.warn{background:#3d2f17;color:var(--warn);} .head.ng{background:#3f1d1d;color:var(--ng);}
+.item{display:flex;gap:10px;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--ok);border-radius:8px;padding:10px 12px;margin:8px 0;}
+.item.warn{border-left-color:var(--warn);} .item.ng{border-left-color:var(--ng);} .item.na{border-left-color:var(--na);}
+.mk{font-size:18px;line-height:1.3;}
+.n{font-size:13px;color:var(--text2);}
+.x{font-size:15px;line-height:1.55;margin-top:1px;white-space:pre-line;overflow-wrap:anywhere;}
+.links{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:16px;}
+.links a{background:#222;color:var(--link);border:1px solid #444;border-radius:16px;padding:6px 14px;font-size:13px;text-decoration:none;}
+.reload{display:block;margin:14px auto 0;background:#222;color:var(--text);border:1px solid #555;border-radius:8px;padding:8px 20px;font-size:14px;}
+.msg{text-align:center;color:var(--text2);margin:40px 0;}
+.note{font-size:11px;color:#666;line-height:1.6;margin-top:16px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>今の状態</h1>
+  <div class="upd" id="upd"></div>
+  <div id="main"><div class="msg">読み込み中…</div></div>
+  <button class="reload" onclick="load()">最新にする</button>
+  <div class="links">
+    <a href="/">🎥 カメラ</a><a href="power.html">📊 発電量グラフ</a><a href="errors.html">⚠️ エラー</a><a href="report.html">📄 今日の詳細</a>
+  </div>
+  <p class="note">5 分ごとに更新。PCS は 30 分ごと（みえるーぷ）、写真は毎時。Pi から 15 分以上連絡が無いと ❌ になります。</p>
+</div>
+<script>
+const MK={ok:'✅',warn:'⚠️',ng:'❌',na:'ー'};
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;};
+function ago(s){const m=Math.round((Date.now()-new Date(s.replace(' ','T')))/6e4);return m<1?'たった今':m<60?m+'分前':Math.floor(m/60)+'時間前';}
+function load(){
+  fetch('status.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.json();}).then(d=>{
+    const m=document.getElementById('main');m.textContent='';
+    const old=(Date.now()-new Date(d.updated.replace(' ','T')))/6e4>20;
+    document.getElementById('upd').textContent=`${d.updated.slice(5).replace('-','/')} 時点（${ago(d.updated)}）`+(old?'・⚠ 更新が止まっています':'');
+    m.appendChild(el('div','head '+d.level,(d.level==='ok'?'✅ ':d.level==='warn'?'⚠️ ':'❌ ')+d.head));
+    d.items.forEach(i=>{const b=el('div','item '+i.level);b.appendChild(el('div','mk',MK[i.level]));
+      const c=el('div');c.appendChild(el('div','n',i.name));c.appendChild(el('div','x',i.text));b.appendChild(c);m.appendChild(b);});
+  }).catch(()=>{document.getElementById('main').innerHTML='<div class="msg">データがまだありません</div>';});
+}
+load();
+</script>
+</body>
+</html>
