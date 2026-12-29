@@ -3,9 +3,10 @@
 
   1. みえるーぷの警報: 新しい警報（毎晩の「DC入力不足電圧」以外）が出たら知らせ、
      解除されたら「解除」を知らせる
-  2. 発電量の止まり: 10〜15時に、今日の PCS ごとの発電量（累計）を30分ごとに記録し、
-     片方は増えているのに、もう片方が WINDOW_MIN 分ほとんど増えていなければ「停止の可能性」、
-     また増え始めたら「再開」を知らせる（1日1回まで。曇りの日は両方とも少ないので知らせない）
+  2. 発電量の止まり: 今日の PCS ごとの発電量（累計）を30分ごとに記録し、10〜15時（11〜2月は 11〜15時）に、
+     片方は増えているのに、もう片方が WINDOW_MIN 分ほとんど増えていない状態が CONFIRM 回続いたら
+     「停止の可能性」、また増え始めたら「再開」を知らせる（1日1回まで。曇りの日は両方とも少ないので知らせない）。
+     冬の朝は PCS2 側に影がかかり、停止と同じ形に見えるため、時刻を遅らせ、続けて止まっていることを確かめる
 
 通知は line_api.notify（LINE へ直接。設定が無ければメール）＋記録用のメール。
 
@@ -19,6 +20,9 @@ import errlog, line_api, mailer
 STATE = os.path.expanduser("~/pcs_watch_state.json")
 ROUTINE_ALERT_CODES = {"0064"}       # 毎晩の DC入力不足電圧（日没）は知らせない
 CHECK_HOURS = range(10, 15)          # 発電量の止まりを見る時間帯（10:00〜14:59）
+WINTER_MONTHS = (11, 12, 1, 2)
+WINTER_CHECK_HOURS = range(11, 15)   # 冬は朝の長い影を避けて 11:00 から
+CONFIRM = 2                          # 30 分ごとの確認で、この回数続けて止まっていたら知らせる（約 2 時間）
 WINDOW_MIN = 90                      # この時間の増え方で判定
 STOP_KWH = 0.2                       # 増えた量がこれ未満なら「止まっている」
 RUN_KWH = 2.0                        # もう片方がこれ以上増えていれば、日は照っている
@@ -96,12 +100,12 @@ def check_output(m, s, now, dry):
         return
     day = s.get("day")
     if not day or day.get("date") != today.isoformat():
-        day = s["day"] = {"date": today.isoformat(), "samples": [], "stopped": {}}
+        day = s["day"] = {"date": today.isoformat(), "samples": [], "stopped": {}, "suspect": {}}
     day["samples"].append([now.strftime("%H:%M"), vals])
     day["samples"] = day["samples"][-40:]
     if dry:
         print("今日の PCS ごとの発電量（累計 kWh）: " + "・".join(f"PCS{p} {v:g}" for p, v in sorted(vals.items())))
-    if now.hour not in CHECK_HOURS:
+    if now.hour not in (WINTER_CHECK_HOURS if now.month in WINTER_MONTHS else CHECK_HOURS):
         return
     # WINDOW_MIN 分前に近い記録と比べる
     base = None
@@ -116,9 +120,14 @@ def check_output(m, s, now, dry):
     if dry:
         print(f"{t0} からの増え方: " + "・".join(f"PCS{p} {d:+.1f}" for p, d in sorted(inc.items())))
     stopped = day["stopped"]
+    suspect = day.setdefault("suspect", {})
     for p, d in inc.items():
         others = [x for q, x in inc.items() if q != p]
-        if d < STOP_KWH and max(others) >= RUN_KWH and p not in stopped:
+        looks_stopped = d < STOP_KWH and max(others) >= RUN_KWH
+        suspect[p] = suspect.get(p, 0) + 1 if looks_stopped else 0
+        if dry and looks_stopped:
+            print(f"PCS{p}: 止まっているように見える（{suspect[p]}/{CONFIRM} 回目）")
+        if looks_stopped and suspect[p] >= CONFIRM and p not in stopped:
             stopped[p] = now.strftime("%H:%M")
             notify(f"[緊急] PCS{p} 停止の可能性",
                    f"⚠️ PCS{p} の発電量が {t0} から増えていません（{d:+.1f}kWh）。"
