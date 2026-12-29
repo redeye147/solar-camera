@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>府馬_太陽光発電所 メニュー</title>
+<style>
+:root{--bg:#111;--card:#1a1a1a;--line:#333;--text:#eee;--text2:#9c9c9c;--link:#7af;
+  --ok:#5cc87a;--warn:#ffb74d;--ng:#ff6b6b;}
+body{background:var(--bg);color:var(--text);font-family:sans-serif;margin:0;padding:20px;}
+.wrap{max-width:1100px;margin:0 auto;}
+h1{font-size:1.3em;margin:0 0 4px;font-weight:600;}
+.upd{font-size:12px;color:var(--text2);margin-bottom:14px;}
+.top{display:grid;grid-template-columns:3fr 2fr;gap:14px;}
+@media(max-width:760px){.top{grid-template-columns:1fr;}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;}
+.card h2{font-size:13px;color:#ccc;margin:0 0 8px;font-weight:600;display:flex;justify-content:space-between;}
+.card h2 a{color:var(--link);text-decoration:none;font-weight:400;}
+.photo img{width:100%;border-radius:6px;display:block;background:#000;aspect-ratio:16/9;object-fit:cover;}
+.photo .cap{font-size:12px;color:var(--text2);margin-top:6px;}
+.head{font-size:15px;font-weight:600;padding:8px 10px;border-radius:6px;margin-bottom:8px;}
+.head.ok{background:#1d3324;color:var(--ok);} .head.warn{background:#3a2e17;color:var(--warn);} .head.ng{background:#3a1c1c;color:var(--ng);}
+.item{display:flex;gap:8px;font-size:13px;line-height:1.5;padding:4px 0;border-top:1px solid #262626;}
+.item .mk{flex:none;width:1.4em;text-align:center;}
+.item .n{flex:none;width:6.5em;color:#ccc;}
+.item .x{color:var(--text2);white-space:pre-wrap;overflow-wrap:anywhere;}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:14px;}
+@media(max-width:760px){.tiles{grid-template-columns:repeat(2,1fr);}}
+.tile{background:#fdf4ee;color:#5a3a28;border-radius:10px;padding:16px 8px;text-align:center;text-decoration:none;
+  display:flex;flex-direction:column;align-items:center;gap:6px;transition:transform .1s;}
+.tile:hover{transform:translateY(-2px);background:#fbe9dc;}
+.tile .ic{font-size:34px;line-height:1;}
+.tile .t{font-size:15px;font-weight:700;}
+.tile .s{font-size:11px;color:#8a6a58;}
+.note{font-size:12px;color:var(--text2);margin-top:16px;line-height:1.6;}
+.msg{color:var(--text2);font-size:13px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>☀ 府馬_太陽光発電所</h1>
+  <div class="upd" id="upd">読み込み中…</div>
+
+  <div class="top">
+    <div class="card photo">
+      <h2><span>最新の写真</span><a href="/">写真をもっと見る →</a></h2>
+      <a href="/" id="pa"><img id="pimg" alt="最新の写真"></a>
+      <div class="cap" id="pcap"></div>
+    </div>
+    <div class="card">
+      <h2><span>今の状態</span><a href="status.html">くわしく →</a></h2>
+      <div id="st"><div class="msg">読み込み中…</div></div>
+    </div>
+  </div>
+
+  <div class="tiles">
+    <a class="tile" href="status.html"><span class="ic">🩺</span><span class="t">今の状態</span><span class="s">5 分ごとに更新</span></a>
+    <a class="tile" href="/"><span class="ic">🎥</span><span class="t">カメラ</span><span class="s">毎時の写真・今すぐ撮影</span></a>
+    <a class="tile" href="power.html"><span class="ic">📊</span><span class="t">発電量グラフ</span><span class="s">箱の温度・湿度も</span></a>
+    <a class="tile" href="errors.html"><span class="ic">⚠️</span><span class="t">エラー</span><span class="s">直近 30 件</span></a>
+    <a class="tile" href="report.html"><span class="ic">📄</span><span class="t">今日の詳細</span><span class="s">毎日 20:05</span></a>
+    <a class="tile" href="timelapse.html"><span class="ic">🎞</span><span class="t">タイムラプス</span><span class="s">1 日・1 か月の GIF</span></a>
+    <a class="tile" href="monthly.html"><span class="ic">🗓</span><span class="t">月の合成写真</span><span class="s">毎日 12 時を並べたもの</span></a>
+  </div>
+
+  <p class="note">このページは 5 分ごとに自動で読み直します。LINE のメニューと同じページを開けます。<br>
+    パスワードは無いので、このアドレスは人に教えないでください。</p>
+</div>
+<script>
+const MK={ok:'✅',warn:'⚠️',ng:'❌',na:'ー'};
+const W='日月火水木金土';
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;};
+function ago(s){const m=Math.round((Date.now()-new Date(s.replace(' ','T')))/6e4);
+  return m<1?'たった今':m<60?m+'分前':m<1440?Math.floor(m/60)+'時間前':Math.floor(m/1440)+'日前';}
+function photo(){
+  fetch('images/',{cache:'no-store'}).then(r=>r.text()).then(html=>{
+    const f=[...html.matchAll(/href="(\d{8}_\d{4})\.jpg"/g)].map(m=>m[1]).sort().pop();   // 1 台目の最新
+    if(!f){document.getElementById('pcap').textContent='写真がまだありません';return;}
+    const t=`${f.slice(0,4)}-${f.slice(4,6)}-${f.slice(6,8)} ${f.slice(9,11)}:${f.slice(11,13)}`;
+    const d=new Date(Date.UTC(+f.slice(0,4),+f.slice(4,6)-1,+f.slice(6,8)));
+    document.getElementById('pimg').src='images/'+f+'.jpg';
+    document.getElementById('pa').href='photo.html?f='+f+'.jpg';
+    document.getElementById('pcap').textContent=`${+f.slice(4,6)}/${+f.slice(6,8)}（${W[d.getUTCDay()]}）${f.slice(9,11)}:${f.slice(11,13)}（${ago(t)}）・押すと大きく開きます`;
+  }).catch(()=>{document.getElementById('pcap').textContent='写真を読み込めませんでした';});
+}
+function status(){
+  fetch('status.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.json();}).then(d=>{
+    const s=document.getElementById('st');s.textContent='';
+    s.appendChild(el('div','head '+d.level,MK[d.level]+' '+d.head));
+    d.items.forEach(i=>{const b=el('div','item');b.appendChild(el('span','mk',MK[i.level]||'ー'));
+      b.appendChild(el('span','n',i.name));b.appendChild(el('span','x',i.text));s.appendChild(b);});
+    const old=(Date.now()-new Date(d.updated.replace(' ','T')))/6e4>20;
+    document.getElementById('upd').textContent=`状態 ${d.updated.slice(5).replace('-','/')} 時点（${ago(d.updated)}）`+(old?'・⚠ 更新が止まっています':'');
+  }).catch(()=>{document.getElementById('st').innerHTML='<div class="msg">状態のデータがまだありません</div>';
+    document.getElementById('upd').textContent='';});
+}
+function load(){photo();status();}
+load(); setInterval(load,5*60e3);
+</script>
+</body>
+</html>

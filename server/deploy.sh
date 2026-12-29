@@ -48,7 +48,7 @@ scp "${SSH_OPTS[@]}" server/mailer.py server/check_rpi.py server/daily_report.py
     server/mieloop.py server/line_daily_report.py server/mieloop_archive.py \
     server/line_monthly_report.py server/line_api.py server/pcs_watch.py server/camlist.py \
     server/errlog.py server/boxenv.py server/status_page.py server/timelapse.py server/richmenu.png "$H":.deploy_new/
-scp "${SSH_OPTS[@]}" index.html monthly.html power.html photo.html report.html errors.html status.html timelapse.html "$H":.deploy_web/   # 閲覧サイトの画面
+scp "${SSH_OPTS[@]}" index.html monthly.html power.html photo.html report.html errors.html status.html timelapse.html menu.html "$H":.deploy_web/   # 閲覧サイトの画面
 # 全部届いてから置き換える（同じディスクの中の mv は一瞬で、途中の状態ができない）
 ssh "${SSH_OPTS[@]}" "$H" "cd ~ && mv -f .deploy_new/* ~/ && mv -f .deploy_web/* '$W/' && rmdir .deploy_new .deploy_web"
 # LINE 日報と異常ログのメールを毎日 20:05 に送る（20:00 の写真が届いてから）。
