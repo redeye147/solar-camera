@@ -28,7 +28,7 @@ PY
 fi
 test -f .solar_mail.conf || { echo "~/.solar_mail.conf がありません（server/mail.conf.example 参照）"; exit 1; }
 b=backup_$(date +%Y%m%d_%H%M%S); mkdir -p "$b"
-for f in status_page.py boxenv.py camlist.py errlog.py mailer.py check_rpi.py daily_report.py mieloop.py line_daily_report.py line_monthly_report.py line_api.py pcs_watch.py; do
+for f in timelapse.py status_page.py boxenv.py camlist.py errlog.py mailer.py check_rpi.py daily_report.py mieloop.py line_daily_report.py line_monthly_report.py line_api.py pcs_watch.py; do
   if [ -e "$f" ]; then cp -p "$f" "$b/"; rm -f "$f"; fi
 done
 echo "既存スクリプトの退避先: ~/$b"
@@ -43,8 +43,8 @@ REMOTE
 scp "${SSH_OPTS[@]}" server/mailer.py server/check_rpi.py server/daily_report.py \
     server/mieloop.py server/line_daily_report.py server/mieloop_archive.py \
     server/line_monthly_report.py server/line_api.py server/pcs_watch.py server/camlist.py \
-    server/errlog.py server/boxenv.py server/status_page.py server/richmenu.png "$H":
-scp "${SSH_OPTS[@]}" index.html monthly.html power.html photo.html report.html errors.html status.html "$H:$W/"   # 閲覧サイトの画面
+    server/errlog.py server/boxenv.py server/status_page.py server/timelapse.py server/richmenu.png "$H":
+scp "${SSH_OPTS[@]}" index.html monthly.html power.html photo.html report.html errors.html status.html timelapse.html "$H:$W/"   # 閲覧サイトの画面
 # LINE 日報と異常ログのメールを毎日 20:05 に送る（20:00 の写真が届いてから）。
 # みえるーぷのデータの保存（20:15）と月報（毎月1日 20:05）の行も無ければ追加する。
 # LINE 日報の行が無ければ追加し、両方の時刻を 20:05 にそろえる（何度実行しても同じ結果）
@@ -58,16 +58,20 @@ echo "$cur" | grep -q pcs_watch.py || \
   cur="$cur"$'\n'"*/30 6-18 * * * /usr/bin/python3 /home/solar/pcs_watch.py >> /home/solar/pcs_watch.log 2>&1"
 echo "$cur" | grep -q status_page.py || \
   cur="$cur"$'\n'"*/5 * * * * /usr/bin/python3 /home/solar/status_page.py >> /home/solar/status_page.log 2>&1"
+echo "$cur" | grep -q timelapse.py || \
+  cur="$cur"$'\n'"25 20 * * * /usr/bin/python3 /home/solar/timelapse.py >> /home/solar/timelapse.log 2>&1"
 echo "$cur" | grep -q line_monthly_report.py || \
   cur="$cur"$'\n'"5 20 1 * * /usr/bin/python3 /home/solar/line_monthly_report.py >> /home/solar/line_monthly_report.log 2>&1"
 printf '%s\n' "$cur" | grep -v '^$' \
   | sed -E '/daily_report\.py/ s/^[0-9*,\/-]+[[:space:]]+[0-9*,\/-]+[[:space:]]/5 20 /' \
   | sed -E '/line_monthly_report\.py/ s/^[0-9*,\/-]+[[:space:]]+[0-9*,\/-]+[[:space:]]+[0-9*,\/-]+[[:space:]]/5 20 1 /' | crontab -
-crontab -l | grep -E 'daily_report.py|mieloop_archive.py|line_monthly_report.py|pcs_watch.py|status_page.py' | sed 's/^/  cron: /'
+crontab -l | grep -E 'daily_report.py|mieloop_archive.py|line_monthly_report.py|pcs_watch.py|status_page.py|timelapse.py' | sed 's/^/  cron: /'
 CRON
 # 発電量グラフ（power.html）のデータを、保存済みの CSV から作っておく（毎日 20:15 にも更新）
 ssh "${SSH_OPTS[@]}" "$H" 'cd ~ && [ -f archive/mieloop_daily.csv ] && python3 mieloop_archive.py --chart || true'
 # Pi 側: 箱の温度・湿度の測定を 5 分ごとに（cron に無ければ追加。何度実行しても1行だけ）
 python3 box_env.py --install | sed 's/^/  Pi の cron: /'
+# タイムラプス（GIF）: Pillow が無ければ案内だけ（root で apt install -y python3-pil）
+ssh "${SSH_OPTS[@]}" "$H" 'python3 -c "import PIL" 2>/dev/null && python3 timelapse.py | sed "s/^/  タイムラプス: /" || echo "  タイムラプス: Pillow がありません。ConoHa に root で入り apt install -y python3-pil"'
 echo "配置完了。動作確認:"
 ssh "${SSH_OPTS[@]}" "$H" 'cd ~ && python3 check_rpi.py && python3 status_page.py && python3 status_page.py --print'

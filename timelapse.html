@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>タイムラプス</title>
+<style>
+:root{--bg:#111;--card:#1a1a1a;--line:#333;--text:#eee;--text2:#9c9c9c;--link:#7af;}
+body{background:var(--bg);color:var(--text);font-family:sans-serif;margin:0;padding:16px;}
+.wrap{max-width:640px;margin:0 auto;}
+h1{font-size:1.1em;color:#aaa;margin:0 0 10px;text-align:center;font-weight:600;}
+.tabs{display:flex;gap:8px;justify-content:center;margin-bottom:10px;}
+.tabs button{background:#222;color:var(--text2);border:1px solid #444;border-radius:16px;padding:6px 14px;font-size:13px;}
+.tabs button.on{color:#fff;border-color:var(--link);}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin:12px 0;text-align:center;}
+.card h2{font-size:14px;color:#ccc;margin:0 0 8px;font-weight:600;}
+.card img{width:100%;height:auto;border-radius:4px;display:block;}
+.sub{font-size:12px;color:var(--text2);margin:6px 0 0;line-height:1.5;}
+select{background:#222;color:var(--text);border:1px solid #444;border-radius:6px;padding:6px;font-size:14px;margin-bottom:8px;}
+.links{text-align:center;font-size:13px;margin-top:16px;}
+.links a{color:var(--link);text-decoration:none;margin:4px 10px;display:inline-block;}
+.msg{text-align:center;color:var(--text2);margin:40px 0;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>タイムラプス（定点撮影の GIF）</h1>
+  <div class="tabs"><button id="bd" class="on">1 日（4〜20時）</button><button id="bm">1 か月（毎日15時）</button></div>
+  <div id="main"><p class="msg">読み込み中…</p></div>
+  <div class="links"><a href="report.html">今日の詳細</a><a href="power.html">発電量グラフ</a><a href="/">カメラのページ</a></div>
+</div>
+<script>
+// 一覧は timelapse/index.json（server/timelapse.py が毎日 20:25 に作る）。
+// timelapse.html?d=20261229 でその日、?m=202611 でその月を開く
+const q=new URLSearchParams(location.search);
+const W='日月火水木金土';
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;};
+const label=f=>{const s=f.replace(/\.gif$/,''),cam=s.includes('_')?'（カメラ'+s.split('_')[1]+'）':'',b=s.split('_')[0];
+  if(b.length===8){const d=new Date(Date.UTC(+b.slice(0,4),+b.slice(4,6)-1,+b.slice(6,8)));
+    return `${+b.slice(4,6)}/${+b.slice(6,8)}（${W[d.getUTCDay()]}）${cam}`;}
+  return `${b.slice(0,4)}年${+b.slice(4,6)}月${cam}`;};
+let idx={days:[],months:[]}, mode=q.get('m')?'m':'d';
+function show(){
+  document.getElementById('bd').classList.toggle('on',mode==='d');
+  document.getElementById('bm').classList.toggle('on',mode==='m');
+  const list=mode==='d'?idx.days:idx.months, m=document.getElementById('main'); m.textContent='';
+  if(!list.length){m.appendChild(el('p','msg','まだありません（毎日 20:25 に作られます）'));return;}
+  const want=mode==='d'?q.get('d'):q.get('m');
+  const sel=el('select'); list.forEach(f=>{const o=el('option',null,label(f));o.value=f;sel.appendChild(o);});
+  const hit=want&&list.find(f=>f.startsWith(want)); if(hit)sel.value=hit;
+  const c=el('div','card'), h=el('h2'), img=el('img');
+  const sub=el('p','sub',mode==='d'?'その日の 4〜20 時の毎時の写真を順に表示します。影の動きがわかります。':
+    '毎日 15 時の写真を日付順に表示します。草の伸び方や、影の変化がわかります。月の途中は途中までです。');
+  const set=()=>{h.textContent=label(sel.value);img.src='timelapse/'+sel.value;img.alt=label(sel.value);};
+  sel.onchange=set; set();
+  m.appendChild(sel); c.appendChild(h); c.appendChild(img); c.appendChild(sub); m.appendChild(c);
+}
+document.getElementById('bd').onclick=()=>{mode='d';show();};
+document.getElementById('bm').onclick=()=>{mode='m';show();};
+fetch('timelapse/index.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.json();})
+  .then(j=>{idx=j;show();}).catch(()=>{show();});
+</script>
+</body>
+</html>

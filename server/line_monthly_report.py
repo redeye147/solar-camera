@@ -322,6 +322,13 @@ def build(y, m, today=None, info=None):
         lines.append("💬 " + t[0])
         lines += [" " + x for x in t[1:]]
     lines.append(f"📊 グラフ {SITE}/power.html")
+    try:                                    # 毎日 15 時の写真をつないだ GIF（timelapse.py が作る）
+        import timelapse
+        gif = timelapse.month_url(y, m, SITE)
+        if gif:
+            lines.append(f"🎞 {m}月の変化（GIF） {gif}")
+    except Exception:
+        pass
     return f"[日報] 府馬_太陽光発電所 {m}月の月報", "\n".join(lines)
 
 
