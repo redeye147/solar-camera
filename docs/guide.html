@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>府馬_太陽光発電所 見守りの使い方</title>
+<style>
+@page{size:A4;margin:11mm}
+body{font-family:"Noto Sans CJK JP","Noto Sans JP",sans-serif;color:#111;font-size:9.3pt;line-height:1.42;margin:0}
+h1{font-size:18pt;margin:0 0 2px}
+.sub{color:#555;font-size:9pt;margin-bottom:8px}
+h2{font-size:11.5pt;margin:7px 0 4px;padding:3px 8px;background:#efe6dc;border-left:5px solid #b5651d}
+h3{font-size:10.5pt;margin:6px 0 3px}
+table{border-collapse:collapse;width:99%;font-size:8.8pt}
+th,td{border:1px solid #999;padding:2px 5px;vertical-align:top;text-align:left}
+th{background:#f4f4f4;white-space:nowrap}
+ol{margin:3px 0 3px 1.4em;padding:0} li{margin:2px 0}
+.two{display:flex;gap:14px;align-items:flex-start}.two>div{flex:1}
+.two>.qr{flex:none}
+.qr{border:2px dashed #999;border-radius:8px;width:130px;height:130px;display:flex;align-items:center;justify-content:center;
+  text-align:center;color:#888;font-size:9pt;flex:none}
+.box{border:1.5px solid #b5651d;border-radius:6px;padding:6px 10px;background:#fff8f1;font-size:9.5pt;margin:6px 0}
+.warn{border-color:#c0392b;background:#fff5f3}
+.msg{font-family:"Noto Sans CJK JP",sans-serif;background:#8ca9d6;border-radius:10px;padding:6px 8px;width:270px}
+.msg div{background:#fff;border-radius:12px;padding:5px 9px;font-size:8.6pt;line-height:1.55;margin:3px 0}
+.msg .lk{color:#1a73e8;text-decoration:underline}
+img{display:block;border:1px solid #ccc;border-radius:6px}
+.url{font-family:monospace;font-size:10.5pt;font-weight:700}
+.page{page-break-after:always}
+.fill{display:inline-block;border-bottom:1px solid #333;min-width:160px}
+.small{font-size:8.6pt;color:#444}
+</style></head><body>
+
+<div class="page">
+<h1>府馬_太陽光発電所　見守りの使い方</h1>
+<div class="sub">LINE の通知と、パソコンで見るページの説明です。作成 2026-12-30</div>
+
+<p>発電所に置いたカメラと監視の箱が、写真・発電量・異常を見張っています。毎日の報告と、異常があったときのお知らせが <b>LINE</b> に届きます。くわしい内容は <b>スマホやパソコンのブラウザ</b>で見られます。</p>
+
+<h2>1. LINE の友だち追加</h2>
+<div class="two">
+  <div>
+    <ol>
+      <li>スマホの LINE を開き、ホームの右上の「友だち追加」→「QR コード」を押します。</li>
+      <li>右の QR コードを読み取ります（または「検索」で ID を入れます）。</li>
+      <li>「<b>府馬</b>」の公式アカウント（☀ のアイコン）が出たら「追加」を押します。</li>
+      <li>これで終わりです。<b>次の通知から自動で届きます</b>（登録や返信は要りません）。</li>
+    </ol>
+    <p style="margin:6px 0 0">ID：<span class="fill"></span></p>
+    <div class="box"><b>通知が鳴るようにしておく</b>：トーク画面の右上「≡」→「通知オン」。<br>
+      ブロックすると届かなくなります。届かなくなったら、ブロックを解除してください。</div>
+  </div>
+  <div class="qr">ここに<br>友だち追加の<br>QR コードを貼る</div>
+</div>
+<p class="small">QR コードの出し方（管理する人）：LINE Official Account Manager → ホーム →「友だちを増やす」→「友だち追加ガイド」→ QR コードを保存・印刷。</p>
+
+<h2>2. LINE に届くもの</h2>
+<div class="two">
+  <div style="flex:0 0 auto">
+    <div class="msg">
+      <div><b>[日報] 府馬_太陽光発電所</b><br>⚡ 16.1kWh（515円） 12月平均から△34%<br>⛅ 12℃/6℃・降水 0mm/日<br>📅 今月 311kWh（9,965円）<br>🔧 PCS ✅・回線 ✅・更新 ✅<br>🌡 箱 25℃/15℃・湿度 最高35%<br><span class="lk">📷 15時の写真を見る</span></div>
+      <div>🔴 PCS2 停止の可能性 11:30</div>
+      <div>✅ PCS2 発電再開</div>
+    </div>
+    <div class="small" style="margin-top:3px">（画面の例）</div>
+  </div>
+  <div>
+    <table>
+      <tr><th>いつ</th><th>中身</th></tr>
+      <tr><td>毎日 20:05</td><td><b>日報</b>：今日の発電量と料金、平均との差、天気、今月の合計、機器の状態。「📷 15時の写真を見る」を押すと写真が開きます。<br>異常があった日は見出しが「[日報][要確認]」になり、⚠️ の行が付きます。</td></tr>
+      <tr><td>毎月 1 日 20:05</td><td><b>月報</b>：前の月の発電量・過去 3 年との比較・エラーの回数・考察・その月の変化の GIF</td></tr>
+      <tr><td>そのつど</td><td><b>異常と復旧のお知らせ</b>（1〜2 行）</td></tr>
+    </table>
+    <h3>お知らせの印</h3>
+    <table>
+      <tr><th>印</th><th>意味</th><th>例</th></tr>
+      <tr><td>🔴</td><td>すぐ確認したい</td><td>撮影停止・PCS の警報・PCS 停止の可能性</td></tr>
+      <tr><td>🟡</td><td>確認したい</td><td>箱が高温・結露の心配・回線の不調</td></tr>
+      <tr><td>✅</td><td>元に戻った</td><td>撮影再開・発電再開・警報解除</td></tr>
+      <tr><td>📶</td><td>お知らせ</td><td>SIM の通信量（毎月 7 日）</td></tr>
+    </table>
+    <p class="small">🔴 のあとに ✅ が来れば、自動で戻ったということです。くわしくは下のメニュー「エラー」で見られます。</p>
+  </div>
+</div>
+
+<h2>3. LINE のメニュー（トーク画面の下）</h2>
+<div class="two">
+  <img src="img/richmenu.jpg" style="width:250px">
+  <div>
+    <table>
+      <tr><th>今の状態</th><td>Pi・カメラ・発電・箱・回線が正常か（5 分ごとに更新）</td></tr>
+      <tr><th>カメラ</th><td>毎時の写真（4〜20 時）。日付を選んで昔の写真も見られる</td></tr>
+      <tr><th>発電量グラフ</th><td>月・年ごとの発電量（例年との比較）、箱の温度・湿度</td></tr>
+      <tr><th>エラー</th><td>最近のエラー 30 件と、復旧したかどうか</td></tr>
+      <tr><th>今日の詳細</th><td>日報のくわしい内容・考察・写真の比較・その日の GIF</td></tr>
+    </table>
+    <p class="small">メニューが出ていないときは、トーク画面の下の「メニュー ▾」を押します。</p>
+  </div>
+</div>
+</div>
+
+<div>
+<h2>4. パソコンで見る</h2>
+<p>ブラウザ（Chrome・Safari・Edge など）で、次のアドレスを開きます。ログインは要りません。<b>ブックマーク（お気に入り）に入れておくと便利です。</b></p>
+<p style="margin:4px 0 6px">入口のページ：<span class="url">https://solar.redeye-lab.com/menu.html</span></p>
+<div class="two">
+  <img src="img/menu_pc.jpg" style="width:330px">
+  <div>
+    <ul style="margin:0 0 0 1.2em;padding:0">
+      <li><b>左上</b>：最新の写真（押すと大きく開く）</li>
+      <li><b>右上</b>：今の状態（✅ 正常・⚠️ 確認したい・❌ 異常）</li>
+      <li><b>下のボタン</b>：LINE のメニューと同じページ＋タイムラプス・月の合成写真</li>
+      <li>開いたままにしておくと、5 分ごとに自動で新しくなります。</li>
+    </ul>
+    <p class="small">（画面の例。写真は見本です）</p>
+  </div>
+</div>
+
+<h3>ページの一覧</h3>
+<table>
+  <tr><th>ページ</th><th>アドレス</th><th>わかること・更新</th></tr>
+  <tr><td>入口</td><td>https://solar.redeye-lab.com/menu.html</td><td>写真・今の状態・各ページへのボタン</td></tr>
+  <tr><td>カメラ</td><td>https://solar.redeye-lab.com/</td><td>毎時の写真（4〜20 時）・「今すぐ撮影」</td></tr>
+  <tr><td>今の状態</td><td>…/status.html</td><td>機器が正常か（5 分ごと）</td></tr>
+  <tr><td>発電量グラフ</td><td>…/power.html</td><td>発電量は前の日まで・箱の温度湿度は毎時</td></tr>
+  <tr><td>エラー</td><td>…/errors.html</td><td>最近のエラー 30 件（毎時）</td></tr>
+  <tr><td>今日の詳細</td><td>…/report.html</td><td>毎日 20:05。「← 前日」で昔の日報も見られる</td></tr>
+  <tr><td>タイムラプス</td><td>…/timelapse.html</td><td>1 日（4〜20 時）と 1 か月（毎日 15 時）の GIF。毎日 20:25</td></tr>
+  <tr><td>月の合成写真</td><td>…/monthly.html</td><td>毎日 12 時の写真を 1 枚に並べたもの</td></tr>
+</table>
+<p class="small">「…」は https://solar.redeye-lab.com の略です。スマホのブラウザでも同じアドレスで開けます。</p>
+
+<h2>5. 困ったとき</h2>
+<table>
+  <tr><th>こんなとき</th><th>見るところ・すること</th></tr>
+  <tr><td>🔴 のお知らせが来た</td><td>しばらく待って ✅ が来るか見る。来なければ「今の状態」と「エラー」を見て、管理する人に連絡</td></tr>
+  <tr><td>日報が来ない</td><td>LINE の通知オン・ブロックしていないかを確認。メニュー「今の状態」で ❌ が無いか見る</td></tr>
+  <tr><td>写真が古い・暗い</td><td>夜（20 時〜翌 4 時）は撮影しません。昼に 2 時間以上新しい写真が無ければ「今の状態」のカメラを見る</td></tr>
+  <tr><td>ページが開かない</td><td>アドレスの打ち間違いが無いか。少し時間をおいてもう一度</td></tr>
+</table>
+
+<div class="box warn"><b>大切なこと</b>
+<ul style="margin:2px 0 0 1.2em;padding:0">
+  <li>ページにはパスワードがありません。<b>アドレスと QR コードは、家族など決まった人以外に教えないでください。</b></li>
+  <li>LINE の公式アカウントは通知専用です。<b>メッセージを送っても、だれも読みません。</b>連絡は管理する人へ直接してください。</li>
+</ul></div>
+<p class="small">管理する人へ：通知は友だち全員に送ります。LINE 公式アカウントの無料プランは月 200 通までで、送る人数分を数えます（日報だけで 1 人あたり月 31 通ほど）。友だちは 4〜5 人くらいまでにしてください。</p>
+</div>
+
+</body></html>
