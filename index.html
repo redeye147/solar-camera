@@ -13,6 +13,8 @@ h1{font-size:1.1em;color:#aaa;margin:0 0 12px;}
 select{background:#222;color:#eee;border:1px solid #444;border-radius:8px;padding:7px 10px;font-size:13px;}
 .capture-btn{background:#6b3000;color:#ffa060;border:1px solid #f70;border-radius:8px;padding:7px 16px;font-size:13px;cursor:pointer;}
 .capture-btn:disabled{background:#333;color:#666;border-color:#444;cursor:not-allowed;}
+.sun{font-size:13px;color:#ccc;white-space:nowrap;}
+.sun b{color:#ffb060;font-weight:500;}
 #capture-msg{font-size:12px;color:#8f8;margin:4px 0 8px;}
 #main-img{max-width:100%;border:2px solid #444;border-radius:8px;margin:8px auto;display:block;}
 #img-time{color:#888;font-size:12px;margin:4px 0 10px;}
@@ -58,6 +60,7 @@ select{background:#222;color:#eee;border:1px solid #444;border-radius:8px;paddin
   <select id="sel-month" onchange="onSelectChange()"></select>
   <select id="sel-day" onchange="onSelectChange()"></select>
   <button class="capture-btn" id="capture-btn" onclick="requestCapture()">今すぐ撮影</button>
+  <span class="sun" id="sun"></span>
 </div>
 <div id="capture-msg"></div>
 <div class="cam-row" id="cam-row"></div>
@@ -122,8 +125,29 @@ function onSelectChange(){
   setDate(y+pad(m)+pad(day));
 }
 
+// 日の出・日の入り（府馬あたり。国立天文台の値と 1〜2 分ほどの差）
+const SUN_LAT=35.79, SUN_LON=140.57;
+function sunTimes(y,m,d){
+  const rad=Math.PI/180, n=Math.round((Date.UTC(y,m-1,d)-Date.UTC(2000,0,1,12))/864e5);
+  const J=n-SUN_LON/360, M=(357.5291+0.98560028*J)%360;
+  const C=1.9148*Math.sin(M*rad)+0.02*Math.sin(2*M*rad)+0.0003*Math.sin(3*M*rad);
+  const L=(M+C+180+102.9372)%360;
+  const Jt=J+0.0053*Math.sin(M*rad)-0.0069*Math.sin(2*L*rad);      // 南中（2000-01-01 12:00 UT からの日数）
+  const dec=Math.asin(Math.sin(L*rad)*Math.sin(23.44*rad));
+  const cw=(Math.sin(-0.833*rad)-Math.sin(SUN_LAT*rad)*Math.sin(dec))/(Math.cos(SUN_LAT*rad)*Math.cos(dec));
+  if(cw<-1||cw>1) return null;
+  const w=Math.acos(cw)/rad/360;
+  const hm=j=>{const t=((j+0.5)%1+1)%1*24+9;const mm=Math.round(t*60)%1440;return Math.floor(mm/60)+':'+pad(mm%60);};  // 日本時間
+  return [hm(Jt-w),hm(Jt+w)];
+}
+function showSun(ds){
+  const t=sunTimes(+ds.substring(0,4),+ds.substring(4,6),+ds.substring(6,8));
+  document.getElementById('sun').innerHTML=t?'🌅 日の出 <b>'+t[0]+'</b>　🌇 日の入り <b>'+t[1]+'</b>':'';
+}
+
 function setDate(ds){
   currentDate = ds;
+  showSun(ds);
   const y = ds.substring(0,4);
   const m = parseInt(ds.substring(4,6));
   const d = parseInt(ds.substring(6,8));
