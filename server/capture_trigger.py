@@ -1,31 +1,131 @@
 #!/usr/bin/env python3
-"""「今すぐ撮影」ボタンの受け口（ConoHa: systemd の solar-trigger.service で常駐）。
+"""「今すぐ撮影」ボタンと「写真の削除」の受け口（ConoHa: systemd の solar-trigger.service で常駐）。
 
-nginx の /capture → 127.0.0.1:5001/capture。トリガーファイルを作ると、
-Raspberry Pi の poll.py（2分ごと）が見つけて撮影し、ファイルを消す。
+nginx の /capture → 127.0.0.1:5001/capture（前方一致なので /capture/delete もここへ来る）。
+  POST /capture          トリガーファイルを作る。Raspberry Pi の poll.py（2分ごと）が見つけて撮影し、消す
+  GET  /capture_status   トリガーが残っているか
+  POST /capture/delete   写真を 1 枚削除する（{"file": "20261231_1510.jpg", "pin": "…"}）。
+                         閲覧サイトにはパスワードが無いので、削除だけは暗証番号が要る。
+                         消した写真は ~/trash/ に移し、TRASH_DAYS 日後に本当に消す（それまでは元に戻せる）。
+                         暗証番号を 5 回続けて間違えると、15 分間は受け付けない。
+
+  python3 capture_trigger.py --set-pin   削除の暗証番号を決める（~/.solar_delete.conf, chmod 600）
+  python3 capture_trigger.py --restore 20261231_1510.jpg   ごみ箱から写真を戻す
 
 ※ ConoHa 上の /home/solar/capture_trigger.py（root 所有）の写し。
-  変更して反映するには sudo でファイルを置き換え、
-  sudo systemctl restart solar-trigger が必要。
+  変更して反映するには root でファイルを置き換え、systemctl restart solar-trigger が必要。
 """
-from flask import Flask, jsonify
-import os
+import hashlib, hmac, json, os, re, shutil, sys, time
 
-app = Flask(__name__)
 TRIGGER = "/var/www/html/solar/trigger"
+IMAGE_DIR = "/var/www/html/solar/images"
+HOME = os.path.expanduser("~solar") if os.path.isdir(os.path.expanduser("~solar")) else os.path.expanduser("~")
+TRASH = os.path.join(HOME, "trash")
+PIN_CONF = os.path.join(HOME, ".solar_delete.conf")
+TRASH_DAYS = 30
+NAME_RE = re.compile(r"^\d{8}_\d{4}(_\d+)?\.jpg$")
+MAX_FAIL, LOCK_SEC = 5, 15 * 60
+_fail = {"count": 0, "until": 0.0}
 
 
-@app.route('/capture', methods=['POST'])
-def capture():
-    open(TRIGGER, 'w').close()
-    return jsonify({"status": "ok"})
+def _hash(pin, salt):
+    return hashlib.pbkdf2_hmac("sha256", pin.encode(), bytes.fromhex(salt), 200_000).hex()
 
 
-@app.route('/capture_status', methods=['GET'])
-def status():
-    exists = os.path.exists(TRIGGER)
-    return jsonify({"triggered": exists})
+def check_pin(pin, conf=None):
+    try:
+        with open(conf or PIN_CONF) as f:
+            c = json.load(f)
+    except (OSError, ValueError):
+        return None                                  # 暗証番号が決まっていない
+    return hmac.compare_digest(_hash(pin or "", c["salt"]), c["hash"])
+
+
+def set_pin(conf=None):
+    import getpass
+    conf = conf or PIN_CONF
+    a = getpass.getpass("削除の暗証番号（4 文字以上・画面には出ません）: ")
+    if len(a) < 4 or a != getpass.getpass("もう一度: "):
+        print("4 文字以上で、2 回同じものを入れてください。決めませんでした")
+        return
+    salt = os.urandom(16).hex()
+    fd = os.open(conf, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump({"salt": salt, "hash": _hash(a, salt)}, f)
+    print(f"決めました: {conf}")
+
+
+def clean_trash(now=None):
+    now = now or time.time()
+    if os.path.isdir(TRASH):
+        for n in os.listdir(TRASH):
+            p = os.path.join(TRASH, n)
+            if os.path.isfile(p) and now - os.path.getmtime(p) > TRASH_DAYS * 86400:
+                os.remove(p)
+
+
+def delete_photo(name, pin, now=None):
+    """(HTTP の番号, 返事) を返す。"""
+    now = now or time.time()
+    if now < _fail["until"]:
+        return 429, {"status": "locked", "message": f"暗証番号を続けて間違えたため、{int((_fail['until'] - now) // 60) + 1} 分ほど待ってください"}
+    if not isinstance(name, str) or not NAME_RE.match(name):
+        return 400, {"status": "error", "message": "写真の名前が正しくありません"}
+    ok = check_pin(pin)
+    if ok is None:
+        return 503, {"status": "error", "message": "削除の暗証番号が決まっていません（管理する人が設定します）"}
+    if not ok:
+        _fail["count"] += 1
+        if _fail["count"] >= MAX_FAIL:
+            _fail.update(count=0, until=now + LOCK_SEC)
+        return 403, {"status": "error", "message": "暗証番号が違います"}
+    _fail["count"] = 0
+    src = os.path.join(IMAGE_DIR, name)
+    if not os.path.isfile(src):
+        return 404, {"status": "error", "message": "その写真はもうありません"}
+    os.makedirs(TRASH, exist_ok=True)
+    dst = os.path.join(TRASH, name)
+    shutil.move(src, dst)
+    os.utime(dst, (now, now))                         # ごみ箱に入れた日から数える
+    clean_trash(now)
+    return 200, {"status": "ok", "message": f"削除しました（{TRASH_DAYS} 日間は元に戻せます）"}
+
+
+def restore(name):
+    src = os.path.join(TRASH, name)
+    if not NAME_RE.match(name) or not os.path.isfile(src):
+        print(f"ごみ箱にありません: {name}")
+        return
+    shutil.move(src, os.path.join(IMAGE_DIR, name))
+    print(f"戻しました: {name}")
+
+
+def make_app():
+    from flask import Flask, jsonify, request
+    app = Flask(__name__)
+
+    @app.route('/capture', methods=['POST'])
+    def capture():
+        open(TRIGGER, 'w').close()
+        return jsonify({"status": "ok"})
+
+    @app.route('/capture_status', methods=['GET'])
+    def status():
+        return jsonify({"triggered": os.path.exists(TRIGGER)})
+
+    @app.route('/capture/delete', methods=['POST'])
+    def delete():
+        d = request.get_json(silent=True) or {}
+        code, body = delete_photo(d.get("file"), d.get("pin"))
+        return jsonify(body), code
+
+    return app
 
 
 if __name__ == '__main__':
-    app.run(host='127.0.0.1', port=5001)
+    if "--set-pin" in sys.argv:
+        set_pin()
+    elif "--restore" in sys.argv:
+        restore(sys.argv[sys.argv.index("--restore") + 1])
+    else:
+        make_app().run(host='127.0.0.1', port=5001)

@@ -30,6 +30,20 @@ select{background:#222;color:#eee;border:1px solid #444;border-radius:8px;paddin
 .legend-dot{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px;vertical-align:middle;}
 .cam-row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-bottom:8px;}
 .cam-row:empty{display:none;}
+.del-btn{background:none;color:#f88;border:1px solid #844;border-radius:8px;padding:5px 12px;font-size:12px;cursor:pointer;margin-bottom:8px;}
+.del-btn:hover{background:#2a1515;}
+#del-dlg{position:fixed;inset:0;background:rgba(0,0,0,.65);display:none;align-items:center;justify-content:center;z-index:10;}
+#del-dlg.on{display:flex;}
+.dlg{background:#1c1c1c;border:1px solid #555;border-radius:10px;padding:16px;width:300px;max-width:90%;text-align:left;}
+.dlg h2{font-size:15px;margin:0 0 8px;color:#f99;}
+.dlg img{width:100%;border-radius:6px;margin:6px 0;}
+.dlg p{font-size:13px;color:#ccc;margin:6px 0;line-height:1.5;}
+.dlg input{width:100%;box-sizing:border-box;background:#111;color:#eee;border:1px solid #555;border-radius:6px;padding:8px;font-size:15px;margin:4px 0 8px;}
+.dlg .btns{display:flex;gap:8px;justify-content:flex-end;}
+.dlg button{border-radius:8px;padding:8px 14px;font-size:13px;cursor:pointer;border:1px solid #555;background:#2a2a2a;color:#ddd;}
+.dlg button.danger{background:#7a1f1f;border-color:#c44;color:#fff;}
+.dlg button:disabled{opacity:.5;cursor:not-allowed;}
+#del-msg{font-size:12px;min-height:1.2em;}
 </style>
 </head>
 <body>
@@ -50,6 +64,19 @@ select{background:#222;color:#eee;border:1px solid #444;border-radius:8px;paddin
 
 <img id="main-img" src="" alt="カメラ画像">
 <div id="img-time">画像を選択してください</div>
+<button class="del-btn" id="del-btn" onclick="openDelete()" style="display:none">🗑 この写真を削除</button>
+
+<div id="del-dlg" onclick="if(event.target===this)closeDelete()">
+  <div class="dlg">
+    <h2>写真を削除しますか？</h2>
+    <img id="del-img" alt="">
+    <p id="del-what"></p>
+    <p>本当に削除してよければ、削除の暗証番号を入れて「削除する」を押してください。<br><span style="color:#999;font-size:12px">消した写真は 30 日間、管理する人が元に戻せます。</span></p>
+    <input type="password" id="del-pin" placeholder="暗証番号" autocomplete="off" onkeydown="if(event.key==='Enter')doDelete()">
+    <div id="del-msg"></div>
+    <div class="btns"><button onclick="closeDelete()">やめる</button><button class="danger" id="del-go" onclick="doDelete()">削除する</button></div>
+  </div>
+</div>
 
 <div class="legend">
   <span><span class="legend-dot" style="background:#444;"></span>自動撮影</span>
@@ -132,6 +159,8 @@ function renderThumbs(ds){
   const row = document.getElementById('thumb-row');
   if(files.length===0){
     row.innerHTML='<span style="color:#555;font-size:13px;padding:10px;">この日の画像はありません</span>';
+    document.getElementById('main-img').removeAttribute('src');
+    document.getElementById('del-btn').style.display='none'; curFile='';
     return;
   }
   row.innerHTML = files.map((f,i)=>{
@@ -148,7 +177,10 @@ function renderThumbs(ds){
   if(files.length>0) showImg(files[files.length-1]);
 }
 
+let curFile='';
 function showImg(f){
+  curFile=f;
+  document.getElementById('del-btn').style.display='';
   document.getElementById('main-img').src='images/'+f;
   const y=f.substring(0,4),mo=f.substring(4,6),d=f.substring(6,8);
   const h=f.substring(9,11),mi=f.substring(11,13);
@@ -158,6 +190,43 @@ function showImg(f){
   document.getElementById('img-time').textContent=y+'/'+mo+'/'+d+' '+h+':'+mi+camLabel+label;
   document.querySelectorAll('.thumb').forEach(t=>t.classList.remove('active'));
   event&&event.currentTarget&&event.currentTarget.classList.add('active');
+}
+
+// 写真の削除（暗証番号が要る。サーバー側で ~/trash/ に移し、30 日後に消える）
+function photoLabel(f){
+  const mi=f.substring(11,13);
+  return f.substring(0,4)+'/'+f.substring(4,6)+'/'+f.substring(6,8)+' '+f.substring(9,11)+':'+mi+(mi!=='00'?'（手動撮影）':'（自動撮影）');
+}
+function openDelete(){
+  if(!curFile) return;
+  document.getElementById('del-img').src='images/'+curFile;
+  document.getElementById('del-what').textContent=photoLabel(curFile)+' の写真を削除します。';
+  document.getElementById('del-msg').textContent='';
+  const pin=document.getElementById('del-pin');
+  try{pin.value=sessionStorage.getItem('del_pin')||'';}catch(e){pin.value='';}
+  document.getElementById('del-go').disabled=false;
+  document.getElementById('del-dlg').classList.add('on');
+  pin.focus();
+}
+function closeDelete(){document.getElementById('del-dlg').classList.remove('on');}
+function doDelete(){
+  const pin=document.getElementById('del-pin').value, msg=document.getElementById('del-msg'), go=document.getElementById('del-go');
+  if(!pin){msg.style.color='#f88';msg.textContent='暗証番号を入れてください';return;}
+  go.disabled=true; msg.style.color='#aaa'; msg.textContent='削除しています…';
+  const f=curFile;
+  fetch('/capture/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file:f,pin:pin})})
+    .then(r=>r.json().catch(()=>({message:'HTTP '+r.status})).then(j=>({ok:r.ok,j})))
+    .then(({ok,j})=>{
+      if(!ok){msg.style.color='#f88';msg.textContent=j.message||'削除できませんでした';go.disabled=false;
+        try{sessionStorage.removeItem('del_pin');}catch(e){} return;}
+      try{sessionStorage.setItem('del_pin',pin);}catch(e){}       // このタブを閉じるまでは聞き直さない
+      everyFile=everyFile.filter(x=>x!==f); allFiles=allFiles.filter(x=>x!==f);
+      closeDelete();
+      const cm=document.getElementById('capture-msg'); cm.style.color='#8f8'; cm.textContent='🗑 '+photoLabel(f)+' を'+(j.message||'削除しました');
+      curFile=''; document.getElementById('del-btn').style.display='none';
+      renderThumbs(currentDate);
+    })
+    .catch(e=>{msg.style.color='#f88';msg.textContent='削除できませんでした（'+e.message+'）';go.disabled=false;});
 }
 
 function requestCapture(){
