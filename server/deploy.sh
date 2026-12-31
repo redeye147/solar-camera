@@ -78,6 +78,8 @@ CRON
 ssh "${SSH_OPTS[@]}" "$H" 'cd ~ && [ -f archive/mieloop_daily.csv ] && python3 mieloop_archive.py --chart || true'
 # Pi 側: 箱の温度・湿度の測定を 5 分ごとに（cron に無ければ追加。何度実行しても1行だけ）
 python3 box_env.py --install | sed 's/^/  Pi の cron: /'
+# 1 時間ごとの発電量: 今日の分と、過去 30 日でまだ無い日（初回は 30 日分を取る。2 回目からは足りない日だけ）
+ssh "${SSH_OPTS[@]}" "$H" 'python3 power_hourly.py --backfill 30 && python3 power_hourly.py' 2>&1 | sed "s/^/  /"
 # タイムラプス（GIF）: Pillow が無ければ案内だけ（root で apt install -y python3-pil）
 ssh "${SSH_OPTS[@]}" "$H" 'python3 -c "import PIL" 2>/dev/null && python3 timelapse.py | sed "s/^/  タイムラプス: /" || echo "  タイムラプス: Pillow がありません。ConoHa に root で入り apt install -y python3-pil"'
 echo "配置完了。動作確認:"

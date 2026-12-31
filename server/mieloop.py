@@ -94,6 +94,32 @@ class Mieloop:
                          "temp": _num(r[4]) if len(r) > 4 else None})
         return rows
 
+    def hours(self, day):
+        """1 時間ごとのデータ [{hour, kwh, yen, irr, temp}]（hour=7 は 7:00〜8:00。irr は発電所の日射計 W/m2）。"""
+        f = self._csv_form()
+        f.update({"type": "hour", "pcs_id": "",
+                  "date[year]": day.year, "date[month]": f"{day.month:02d}", "date[day]": f"{day.day:02d}",
+                  "start_date[year]": day.year, "start_date[month]": f"{day.month:02d}",
+                  "start_date[day]": f"{day.day:02d}",
+                  "end_date[year]": day.year, "end_date[month]": f"{day.month:02d}",
+                  "end_date[day]": f"{day.day:02d}"})
+        raw = self._open(f"{BASE}/plant/csv_download", f).read()
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = raw.decode("cp932")
+        rows = []
+        for r in list(csv.reader(io.StringIO(text)))[1:]:     # 時間, 天気, 発電量, 金額, 日射量, 平均気温
+            m = re.match(r"(\d+)年(\d+)月(\d+)日\s*(\d+)時", r[0] if r else "")
+            if not m or date(*map(int, m.groups()[:3])) != day:
+                continue
+            rows.append({"hour": int(m.group(4)),
+                         "kwh": _num(r[2]) if len(r) > 2 else None,
+                         "yen": _num(r[3]) if len(r) > 3 else None,
+                         "irr": _num(r[4]) if len(r) > 4 else None,
+                         "temp": _num(r[5]) if len(r) > 5 else None})
+        return rows
+
     def pcs_days(self, start, end):
         """PCS ごとの日別発電量 {PCS番号: {date: kWh}}（画面の「PCS個別発電量」と同じ）。"""
         f = self._csv_form()

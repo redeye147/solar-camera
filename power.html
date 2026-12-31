@@ -444,14 +444,14 @@ function renderHour(h){
     +`<div>金額換算<b>${h.yen==null?'—':fmt(h.yen)} 円</b></div>`;
   const hasIrr=h.irr_h.some(v=>v!=null);
   document.getElementById('lgh').innerHTML=`<span style="--c:${cThis}">発電量（kWh）</span>`
-    +(hasIrr?`<span class="ln" style="--c:${cIrr}">日射量（W/m²・気象データ）</span>`:'');
+    +(hasIrr?`<span class="ln" style="--c:${cIrr}">日射量（W/m²）</span>`:'');
   const faded=h.hours.map(x=>x===h.partial);
   bars(box,h.hours.map(String),[{name:'発電量',color:cThis,values:h.kwh_h,faded}],
     {h:240,maxBar:26,right:hasIrr?{color:cIrr,values:h.irr_h,unit:'W/m²',straight:true,width:2}:null,
-     tip:i=>`<b>${h.hours[i]}時台</b>${faded[i]?'（途中）':''}<br>${dot(cThis)}発電量: ${h.kwh_h[i]==null?'—':h.kwh_h[i].toFixed(1)+' kWh'}`
+     tip:i=>`<b>${h.hours[i]}時台</b>${faded[i]?'（途中）':''}<br>${dot(cThis)}発電量: ${h.kwh_h[i]==null?'—':h.kwh_h[i].toFixed(1)+' kWh'}${h.yen_h&&h.yen_h[i]!=null?`（${fmt(h.yen_h[i])} 円）`:''}`
        +(hasIrr?`<br>${dot(cIrr)}日射量: ${h.irr_h[i]==null?'—':fmt(h.irr_h[i])+' W/m²'}`:'')});
   document.getElementById('hnote').textContent='横軸は時（4 時〜20 時）。10 の棒は 10:00〜11:00 の発電量。薄い棒は今の時間（途中まで）。'
-    +'30 分ごとに更新。日射量は府馬あたりの気象データで、発電所の日射計の値ではない。';
+    +'30 分ごとに更新。データはみえるーぷ（日射量は発電所の日射計）。';
 }
 fetch('hourly/index.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null).then(j=>{
   if(!j||!j.days||!j.days.length) return;
