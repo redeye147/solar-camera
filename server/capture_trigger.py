@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""「今すぐ撮影」ボタンと「写真の削除」の受け口（ConoHa: systemd の solar-trigger.service で常駐）。
+"""「今すぐ撮影」ボタン・「写真の削除」・LINE の「今すぐ通知」の受け口（ConoHa: systemd の solar-trigger.service で常駐）。
 
 nginx の /capture → 127.0.0.1:5001/capture（前方一致なので /capture/delete もここへ来る）。
   POST /capture          トリガーファイルを作る。Raspberry Pi の poll.py（2分ごと）が見つけて撮影し、消す
@@ -7,7 +7,10 @@ nginx の /capture → 127.0.0.1:5001/capture（前方一致なので /capture/d
   POST /capture/delete   写真を 1 枚削除する（{"file": "20261231_1510.jpg", "pin": "…"}）。
                          閲覧サイトにはパスワードが無いので、削除だけは暗証番号が要る。
                          消した写真は ~/trash/ に移し、TRASH_DAYS 日後に本当に消す（それまでは元に戻せる）。
-                         暗証番号を 5 回続けて間違えると、15 分間は受け付けない。
+  POST /capture/line     LINE の Webhook。署名（~/.solar_line.conf の secret）を確かめ、メニューの
+                         「今すぐ通知」なら ~/line_now.py を起動して押した人に返事する
+                         （返事の中身は line_now.py なので、直しても再起動は要らない）
+  削除の暗証番号: 5 回続けて間違えると、15 分間は受け付けない。
 
   python3 capture_trigger.py --set-pin   削除の暗証番号を決める（~/.solar_delete.conf, chmod 600）
   python3 capture_trigger.py --restore 20261231_1510.jpg   ごみ箱から写真を戻す
@@ -15,13 +18,17 @@ nginx の /capture → 127.0.0.1:5001/capture（前方一致なので /capture/d
 ※ ConoHa 上の /home/solar/capture_trigger.py（root 所有）の写し。
   変更して反映するには root でファイルを置き換え、systemctl restart solar-trigger が必要。
 """
-import hashlib, hmac, json, os, re, shutil, sys, time
+import base64, hashlib, hmac, json, os, re, shutil, subprocess, sys, threading, time
 
 TRIGGER = "/var/www/html/solar/trigger"
 IMAGE_DIR = "/var/www/html/solar/images"
 HOME = os.path.expanduser("~solar") if os.path.isdir(os.path.expanduser("~solar")) else os.path.expanduser("~")
 TRASH = os.path.join(HOME, "trash")
 PIN_CONF = os.path.join(HOME, ".solar_delete.conf")
+LINE_CONF = os.path.join(HOME, ".solar_line.conf")
+LINE_NOW = os.path.join(HOME, "line_now.py")
+LINE_LOG = os.path.join(HOME, "line_now.log")
+_line_slots = threading.BoundedSemaphore(3)          # 連打されても同時に動かすのは 3 つまで
 TRASH_DAYS = 30
 NAME_RE = re.compile(r"^\d{8}_\d{4}(_\d+)?\.jpg$")
 MAX_FAIL, LOCK_SEC = 5, 15 * 60
@@ -100,6 +107,44 @@ def restore(name):
     print(f"戻しました: {name}")
 
 
+def line_events(body, signature, conf=None):
+    """LINE からの本物の知らせなら「今すぐ通知」の replyToken の一覧、偽物・未設定なら None。"""
+    try:
+        with open(conf or LINE_CONF) as f:
+            secret = json.load(f).get("secret")
+    except (OSError, ValueError):
+        secret = None
+    if not secret:
+        return None
+    want = base64.b64encode(hmac.new(secret.encode(), body, hashlib.sha256).digest())
+    if not hmac.compare_digest(want, (signature or "").encode()):
+        return None
+    try:
+        events = json.loads(body).get("events") or []
+    except ValueError:
+        return []
+    return [e["replyToken"] for e in events
+            if e.get("type") == "postback" and e.get("postback", {}).get("data") == "now" and e.get("replyToken")
+            and not e.get("deliveryContext", {}).get("isRedelivery")]
+
+
+def line_reply(tokens):
+    """line_now.py を裏で動かす（LINE にはすぐ 200 を返す必要がある）。"""
+    if not _line_slots.acquire(blocking=False):
+        return
+
+    def work():
+        try:
+            with open(LINE_LOG, "a") as log:
+                subprocess.run([sys.executable, LINE_NOW, "--reply"], stdout=log, stderr=log, timeout=90,
+                               input=json.dumps({"tokens": tokens}).encode())
+        except Exception as e:
+            print(f"今すぐ通知に失敗: {type(e).__name__}: {e}", file=sys.stderr)
+        finally:
+            _line_slots.release()
+    threading.Thread(target=work, daemon=True).start()
+
+
 def make_app():
     from flask import Flask, jsonify, request
     app = Flask(__name__)
@@ -118,6 +163,17 @@ def make_app():
         d = request.get_json(silent=True) or {}
         code, body = delete_photo(d.get("file"), d.get("pin"))
         return jsonify(body), code
+
+    @app.route('/capture/line', methods=['POST'])
+    def line():
+        if (request.content_length or 0) > 1_000_000:
+            return jsonify({"status": "error"}), 413
+        tokens = line_events(request.get_data(), request.headers.get("X-Line-Signature"))
+        if tokens is None:
+            return jsonify({"status": "error"}), 403
+        if tokens:
+            line_reply(tokens)
+        return jsonify({"status": "ok"})
 
     return app
 
