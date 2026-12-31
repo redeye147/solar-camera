@@ -1,78 +1,21 @@
 #!/usr/bin/env python3
 """1 時間ごとの発電量（発電量グラフのページのいちばん上）。pcs_watch.py が 30 分ごとに呼ぶ。
 
-みえるーぷからは「今日のここまでの合計（kWh・円）」しか取れないので、30 分ごとの合計を記録し、
-毎時 0 分の値どうしの差を、その 1 時間の発電量とする（例: 10 時台 = 11:00 の合計 − 10:00 の合計）。
-記録の時刻がずれているときは、前後の記録から直線で割り振る。
-日射量の線は Open-Meteo の気象データ（府馬あたり・1 時間ごと）。発電所の日射計の値ではない。
+みえるーぷの CSV（type=hour）から、その日の 1 時間ごとの発電量・金額・日射量（発電所の日射計）を取り、
+画面用の JSON を書く。「7 時」は 7:00〜8:00 の分（みえるーぷのグラフと同じ）。
 
-  ~/archive/hourly/YYYY-MM-DD.json         記録（{"samples": [["HH:MM", kWh], …], "kwh", "yen", "irr"}）
-  /var/www/html/solar/hourly/YYYYMMDD.json 画面用（{"date", "updated", "hours", "kwh_h", "irr_h", "kwh", "yen", "partial"}）
-  /var/www/html/solar/hourly/index.json    ある日の一覧
+  /var/www/html/solar/hourly/YYYYMMDD.json  {"date", "updated", "hours", "kwh_h", "yen_h", "irr_h", "kwh", "yen", "partial"}
+  /var/www/html/solar/hourly/index.json     ある日の一覧（400 日分）
+
+  python3 power_hourly.py                今日の分を書く
+  python3 power_hourly.py --backfill 30  過去 30 日のうち、まだ無い日を書く
 """
-import json, os, urllib.parse, urllib.request
+import json, os, sys
 from datetime import datetime, timedelta
 
-HOME = os.path.expanduser("~")
-ARCH = os.path.join(HOME, "archive/hourly")
 OUT = "/var/www/html/solar/hourly"
 HOURS = list(range(4, 21))          # 4 時台〜20 時台
 KEEP_DAYS = 400
-WEATHER_LAT, WEATHER_LON = 35.79, 140.57   # 日報の天気と同じ（府馬あたり）
-
-
-def _mins(hm):
-    h, m = map(int, hm.split(":"))
-    return h * 60 + m
-
-
-def cum_at(samples, t):
-    """t 分（0 時から）の時点の合計 kWh。記録の範囲の外は None（最初の記録より前で、それが 0 なら 0）。"""
-    pts = sorted((_mins(hm), v) for hm, v in samples)
-    if not pts:
-        return None
-    if t == pts[0][0]:
-        return pts[0][1]
-    if t < pts[0][0]:
-        return 0.0 if pts[0][1] == 0 else None        # 最初の記録が 0 なら、それより前も 0
-    for (t0, v0), (t1, v1) in zip(pts, pts[1:]):
-        if t0 <= t <= t1:
-            return v0 + (v1 - v0) * (t - t0) / (t1 - t0) if t1 > t0 else v1
-    return None
-
-
-def hourly(samples, now_min=None):
-    """HOURS の各時台の発電量 [kWh or None] と、途中の時台（今の時間）の番号。"""
-    last = max((_mins(hm) for hm, _ in samples), default=None)
-    out, partial = [], None
-    for h in HOURS:
-        a, b = cum_at(samples, h * 60), cum_at(samples, (h + 1) * 60)
-        if a is not None and b is None and last is not None and h * 60 <= last < (h + 1) * 60:
-            b = cum_at(samples, last)                 # 今の時間: ここまでの分
-            partial = h
-        out.append(round(max(0.0, b - a), 2) if a is not None and b is not None else None)
-    return out, partial
-
-
-def fetch_irr(day):
-    """Open-Meteo の 1 時間ごとの日射量（W/m²）{時: 値}。取れなければ {}。"""
-    q = urllib.parse.urlencode({"latitude": WEATHER_LAT, "longitude": WEATHER_LON, "timezone": "Asia/Tokyo",
-                                "hourly": "shortwave_radiation", "start_date": day, "end_date": day})
-    try:
-        with urllib.request.urlopen(f"https://api.open-meteo.com/v1/forecast?{q}", timeout=20) as r:
-            d = json.load(r)["hourly"]
-        # Open-Meteo の値は「その時刻までの 1 時間の平均」。10 時台（10:00〜11:00）は 11:00 の値
-        return {int(t[11:13]) - 1: v for t, v in zip(d["time"], d["shortwave_radiation"]) if v is not None}
-    except Exception:
-        return {}
-
-
-def _load(path, default):
-    try:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return default
 
 
 def _write(path, data):
@@ -83,26 +26,29 @@ def _write(path, data):
     os.replace(tmp, path)
 
 
-def record(now, kwh, yen=None, arch=ARCH, out=OUT, irr=None):
-    """今日のここまでの合計を記録し、画面用の JSON を書く。"""
-    day = now.date().isoformat()
-    path = os.path.join(arch, f"{day}.json")
-    d = _load(path, {"samples": []})
-    hm = now.strftime("%H:%M")
-    d["samples"] = [s for s in d["samples"] if s[0] != hm] + [[hm, round(kwh, 2)]]
-    d["samples"].sort()
-    d["kwh"], d["yen"] = round(kwh, 2), yen
-    if irr is None and (not d.get("irr") or now.minute < 30):          # 日射量は 1 時間に 1 回取り直す
-        irr = fetch_irr(day) or None
-    if irr:
-        d["irr"] = {str(k): v for k, v in irr.items()}
-    _write(path, d)
-    kwh_h, partial = hourly(d["samples"])
-    ir = d.get("irr") or {}
-    page = {"date": day, "updated": now.strftime("%Y-%m-%d %H:%M"), "hours": HOURS, "kwh_h": kwh_h,
-            "irr_h": [ir.get(str(h)) for h in HOURS], "kwh": d["kwh"], "yen": yen, "partial": partial}
-    _write(os.path.join(out, now.strftime("%Y%m%d") + ".json"), page)
-    write_index(now, out)
+def build(day, rows, now):
+    """みえるーぷの 1 時間ごとの行 → 画面用の dict。"""
+    by = {r["hour"]: r for r in rows}
+    today = day == now.date()
+
+    def col(k):
+        out = []
+        for h in HOURS:
+            r = by.get(h)
+            # 今日のまだ来ていない時間は、みえるーぷが 0 を返すので「無し」にする
+            out.append(None if r is None or r.get(k) is None or (today and h > now.hour) else r[k])
+        return out
+    kwh = sum(r["kwh"] or 0 for r in rows)
+    yen = sum(r["yen"] or 0 for r in rows)
+    return {"date": day.isoformat(), "updated": now.strftime("%Y-%m-%d %H:%M"), "hours": HOURS,
+            "kwh_h": col("kwh"), "yen_h": col("yen"), "irr_h": col("irr"),
+            "kwh": round(kwh, 2), "yen": round(yen),
+            "partial": now.hour if today and now.hour in HOURS else None}
+
+
+def save_day(m, day, now, out=OUT):
+    page = build(day, m.hours(day), now)
+    _write(os.path.join(out, day.strftime("%Y%m%d") + ".json"), page)
     return page
 
 
@@ -118,8 +64,40 @@ def write_index(now, out=OUT):
     _write(os.path.join(out, "index.json"), {"days": days, "updated": now.strftime("%Y-%m-%d %H:%M")})
 
 
+def update(m, now, out=OUT):
+    """今日の分を書く。昨日の分が途中のままなら、最後まで書き直す。"""
+    page = save_day(m, now.date(), now, out)
+    y = now.date() - timedelta(days=1)
+    try:
+        with open(os.path.join(out, y.strftime("%Y%m%d") + ".json"), encoding="utf-8") as f:
+            stale = json.load(f).get("partial") is not None
+    except (OSError, ValueError):
+        stale = True
+    if stale:
+        save_day(m, y, now, out)
+    write_index(now, out)
+    return page
+
+
+def backfill(m, days, now, out=OUT):
+    n = 0
+    for i in range(1, days + 1):
+        d = now.date() - timedelta(days=i)
+        if not os.path.exists(os.path.join(out, d.strftime("%Y%m%d") + ".json")):
+            save_day(m, d, now, out)
+            n += 1
+    write_index(now, out)
+    return n
+
+
 if __name__ == "__main__":
-    import sys
-    if "--test" in sys.argv:
-        s = [["08:00", 0.4], ["08:30", 1.1], ["09:00", 2.0], ["10:00", 5.5], ["10:30", 7.4]]
-        print(hourly(s))
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from mieloop import Mieloop
+    now = datetime.now()
+    m = Mieloop()
+    if "--backfill" in sys.argv:
+        k = int(sys.argv[sys.argv.index("--backfill") + 1])
+        print(f"1 時間ごとの発電量: 過去 {k} 日のうち {backfill(m, k, now)} 日分を書きました")
+    else:
+        p = update(m, now)
+        print(f"1 時間ごとの発電量: {p['date']} 合計 {p['kwh']:g}kWh・{p['yen']}円")
