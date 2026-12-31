@@ -59,6 +59,14 @@ th:first-child,td:first-child{text-align:left;}
 <a class="back-btn" href="/">← カメラトップへ戻る</a>
 <div class="controls">表示する年 <select id="year"></select></div>
 <div id="msg">読み込み中…</div>
+<div class="card" id="hcard" style="display:none">
+  <h2>1 時間ごとの発電量</h2>
+  <div class="mnav"><button id="hprev">◀</button><b id="htitle"></b><button id="hnext">▶</button></div>
+  <div class="sum" id="hsum"></div>
+  <div class="legend" id="lgh"></div>
+  <div class="chart" id="ch"></div>
+  <div class="sub" id="hnote" style="margin-top:6px"></div>
+</div>
 <div id="main" style="display:none">
   <div class="card" id="dcard" style="display:none">
     <h2>日ごとの発電量</h2>
@@ -415,6 +423,46 @@ fetch('box_env.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.json
   const go=()=>{if(document.getElementById('main').style.display==='block')renderEnv();else setTimeout(go,200);};go();
   let t;window.addEventListener('resize',()=>{clearTimeout(t);t=setTimeout(renderEnv,150);});
 }).catch(()=>{});
+
+// 1 時間ごとの発電量（いちばん上。pcs_watch.py が 30 分ごとに hourly/YYYYMMDD.json を書く）
+let HD=[], hIdx=0, HC={};
+function loadHour(){
+  const d=HD[hIdx];
+  (HC[d]?Promise.resolve(HC[d]):fetch(`hourly/${d}.json`,{cache:'no-store'}).then(r=>r.json()).then(j=>HC[d]=j))
+    .then(renderHour).catch(()=>{});
+}
+function renderHour(h){
+  const box=document.getElementById('ch'), cThis=css('--this'), cIrr=css('--irr');
+  const [y,mo,da]=h.date.split('-').map(Number), wd='日月火水木金土'[new Date(y,mo-1,da).getDay()];
+  const today=new Date(), isToday=today.getFullYear()===y&&today.getMonth()+1===mo&&today.getDate()===da;
+  document.getElementById('htitle').textContent=`${y}年${mo}月${da}日（${wd}）`;
+  document.getElementById('hprev').disabled=hIdx===0;
+  document.getElementById('hnext').disabled=hIdx===HD.length-1;
+  const upd=h.updated.slice(11,16);
+  document.getElementById('hsum').innerHTML=
+    `<div>${isToday?'今日':`${mo}/${da}`}の発電量${isToday?`（${upd} 時点）`:''}<b>${h.kwh==null?'—':h.kwh.toFixed(1)} kWh</b></div>`
+    +`<div>金額換算<b>${h.yen==null?'—':fmt(h.yen)} 円</b></div>`;
+  const hasIrr=h.irr_h.some(v=>v!=null);
+  document.getElementById('lgh').innerHTML=`<span style="--c:${cThis}">発電量（kWh）</span>`
+    +(hasIrr?`<span class="ln" style="--c:${cIrr}">日射量（W/m²・気象データ）</span>`:'');
+  const faded=h.hours.map(x=>x===h.partial);
+  bars(box,h.hours.map(String),[{name:'発電量',color:cThis,values:h.kwh_h,faded}],
+    {h:240,maxBar:26,right:hasIrr?{color:cIrr,values:h.irr_h,unit:'W/m²',straight:true,width:2}:null,
+     tip:i=>`<b>${h.hours[i]}時台</b>${faded[i]?'（途中）':''}<br>${dot(cThis)}発電量: ${h.kwh_h[i]==null?'—':h.kwh_h[i].toFixed(1)+' kWh'}`
+       +(hasIrr?`<br>${dot(cIrr)}日射量: ${h.irr_h[i]==null?'—':fmt(h.irr_h[i])+' W/m²'}`:'')});
+  document.getElementById('hnote').textContent='横軸は時（4 時〜20 時）。10 の棒は 10:00〜11:00 の発電量。薄い棒は今の時間（途中まで）。'
+    +'30 分ごとに更新。日射量は府馬あたりの気象データで、発電所の日射計の値ではない。';
+}
+fetch('hourly/index.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null).then(j=>{
+  if(!j||!j.days||!j.days.length) return;
+  HD=j.days; hIdx=HD.length-1;
+  document.getElementById('hcard').style.display='block';
+  document.getElementById('hprev').onclick=()=>{if(hIdx>0){hIdx--;loadHour();}};
+  document.getElementById('hnext').onclick=()=>{if(hIdx<HD.length-1){hIdx++;loadHour();}};
+  loadHour();
+  let t;window.addEventListener('resize',()=>{clearTimeout(t);t=setTimeout(loadHour,150);});
+  setInterval(()=>{if(hIdx===HD.length-1){delete HC[HD[hIdx]];loadHour();}},5*60*1000);
+});
 
 fetch('power_monthly.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.json();}).then(init)
   .catch(()=>{document.getElementById('msg').textContent='データがまだありません（ConoHa で mieloop_archive.py --chart を実行）';});

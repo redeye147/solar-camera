@@ -31,7 +31,7 @@ PY
 fi
 test -f .solar_mail.conf || { echo "~/.solar_mail.conf がありません（server/mail.conf.example 参照）"; exit 1; }
 b=backup_$(date +%Y%m%d_%H%M%S); mkdir -p "$b"
-for f in timelapse.py status_page.py boxenv.py camlist.py errlog.py mailer.py check_rpi.py daily_report.py mieloop.py line_daily_report.py line_monthly_report.py line_api.py pcs_watch.py; do
+for f in power_hourly.py timelapse.py status_page.py boxenv.py camlist.py errlog.py mailer.py check_rpi.py daily_report.py mieloop.py line_daily_report.py line_monthly_report.py line_api.py pcs_watch.py; do
   if [ -e "$f" ]; then cp -p "$f" "$b/"; fi
 done
 echo "既存スクリプトの退避先: ~/$b"
@@ -47,7 +47,7 @@ REMOTE
 scp "${SSH_OPTS[@]}" server/mailer.py server/check_rpi.py server/daily_report.py \
     server/mieloop.py server/line_daily_report.py server/mieloop_archive.py \
     server/line_monthly_report.py server/line_api.py server/pcs_watch.py server/camlist.py \
-    server/errlog.py server/boxenv.py server/status_page.py server/timelapse.py server/richmenu.png "$H":.deploy_new/
+    server/errlog.py server/boxenv.py server/status_page.py server/timelapse.py server/power_hourly.py server/richmenu.png "$H":.deploy_new/
 scp "${SSH_OPTS[@]}" index.html monthly.html power.html photo.html report.html errors.html status.html timelapse.html menu.html "$H":.deploy_web/   # 閲覧サイトの画面
 # 全部届いてから置き換える（同じディスクの中の mv は一瞬で、途中の状態ができない）
 ssh "${SSH_OPTS[@]}" "$H" "cd ~ && mv -f .deploy_new/* ~/ && mv -f .deploy_web/* '$W/' && rmdir .deploy_new .deploy_web"
@@ -61,7 +61,7 @@ echo "$cur" | grep -q line_daily_report.py || \
 echo "$cur" | grep -q mieloop_archive.py || \
   cur="$cur"$'\n'"15 20 * * * /usr/bin/python3 /home/solar/mieloop_archive.py >> /home/solar/mieloop_archive.log 2>&1"
 echo "$cur" | grep -q pcs_watch.py || \
-  cur="$cur"$'\n'"*/30 6-18 * * * /usr/bin/python3 /home/solar/pcs_watch.py >> /home/solar/pcs_watch.log 2>&1"
+  cur="$cur"$'\n'"*/30 4-20 * * * /usr/bin/python3 /home/solar/pcs_watch.py >> /home/solar/pcs_watch.log 2>&1"
 echo "$cur" | grep -q status_page.py || \
   cur="$cur"$'\n'"*/5 * * * * /usr/bin/python3 /home/solar/status_page.py >> /home/solar/status_page.log 2>&1"
 echo "$cur" | grep -q timelapse.py || \
@@ -70,6 +70,7 @@ echo "$cur" | grep -q line_monthly_report.py || \
   cur="$cur"$'\n'"5 20 1 * * /usr/bin/python3 /home/solar/line_monthly_report.py >> /home/solar/line_monthly_report.log 2>&1"
 printf '%s\n' "$cur" | grep -v '^$' \
   | sed -E '/daily_report\.py/ s/^[0-9*,\/-]+[[:space:]]+[0-9*,\/-]+[[:space:]]/5 20 /' \
+  | sed -E '/pcs_watch\.py/ s/^[0-9*,\/-]+[[:space:]]+[0-9*,\/-]+[[:space:]]/*\/30 4-20 /' \
   | sed -E '/line_monthly_report\.py/ s/^[0-9*,\/-]+[[:space:]]+[0-9*,\/-]+[[:space:]]+[0-9*,\/-]+[[:space:]]/5 20 1 /' | crontab -
 crontab -l | grep -E 'daily_report.py|mieloop_archive.py|line_monthly_report.py|pcs_watch.py|status_page.py|timelapse.py' | sed 's/^/  cron: /'
 CRON
