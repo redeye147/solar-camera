@@ -12,6 +12,8 @@
 
   pcs_watch.py            見張る（cron 用）
   pcs_watch.py --dry-run  通知せず、警報と今日の PCS ごとの発電量・判定を表示する（確認用）
+
+あわせて、今日のここまでの合計を power_hourly.py に記録する（発電量グラフの「1 時間ごと」。cron は 4〜20 時）
 """
 import json, os, re, sys
 from datetime import date, datetime, timedelta
@@ -89,11 +91,31 @@ def check_alerts(m, s, now, dry):
         del known[k]
 
 
+def record_hourly(m, now, vals, dry):
+    """発電量グラフのページの「1 時間ごとの発電量」用に、今日のここまでの合計（kWh・円）を記録する。"""
+    try:
+        import power_hourly
+        rows = m.days(now.date(), now.date())
+        row = rows[0] if rows else {}
+        kwh = row.get("kwh")
+        if kwh is None and vals and all(v is not None for v in vals.values()):
+            kwh = sum(vals.values())
+        if kwh is None:
+            return
+        page = power_hourly.record(now, kwh, row.get("yen"))
+        if dry:
+            print("1 時間ごと: " + "・".join(f"{h}時 {v:g}" for h, v in zip(page["hours"], page["kwh_h"]) if v)
+                  + f"（合計 {page['kwh']:g}kWh・{page['yen']}円）")
+    except Exception as e:
+        print(f"1 時間ごとの記録に失敗: {type(e).__name__}: {e}")
+
+
 def check_output(m, s, now, dry):
     """片方の PCS だけ発電量が増えていなければ知らせる。"""
     today = now.date()
     per = m.pcs_days(today, today)
     vals = {p: d.get(today) for p, d in per.items()}
+    record_hourly(m, now, vals, dry)
     if len(vals) < 2 or any(v is None for v in vals.values()):
         if dry:
             print(f"今日の PCS ごとの発電量: 取れず（{vals}）")
