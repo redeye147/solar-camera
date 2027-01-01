@@ -99,6 +99,27 @@ th:first-child,td:first-child{text-align:left;}
     <div class="chart" id="c3"></div>
   </div>
 
+  <div class="card" id="losscard" style="display:none">
+    <h2>PCS2 側の影などによる損失</h2>
+    <p class="sub">PCS1 と同じだけ発電していれば得られたはずの量（PCS1 − PCS2）。影・草・汚れ・不具合のどれによるかは、この数字だけではわからない。PCS1 側も減っていれば、本当の損失はもっと多い。</p>
+    <div class="sum" id="losssum"></div>
+    <div class="legend" id="lg4"></div>
+    <div class="chart" id="c4"></div>
+  </div>
+
+  <div class="card" id="profcard" style="display:none">
+    <h2>時間ごとの PCS1 と PCS2（影の時間帯）</h2>
+    <p class="sub" id="profsub"></p>
+    <div class="legend" id="lg5"></div>
+    <div class="chart" id="c5"></div>
+  </div>
+
+  <div class="card" id="prcard" style="display:none">
+    <h2>性能比（日射量のわりに発電できているか）</h2>
+    <p class="sub" id="prsub"></p>
+    <div class="chart" id="c6"></div>
+  </div>
+
   <div class="card" id="ecard" style="display:none">
     <h2 id="etitle">箱の中の温度・湿度</h2>
     <div class="seg" id="eseg"><button data-d="2">2日</button><button data-d="7">7日</button><button data-d="30">30日</button></div>
@@ -261,6 +282,8 @@ function render(){
       +`<br>${dot(cLast)}${Y-1}年: ${rLast[i]==null?'—':Math.round(rLast[i])+'%'}`
       +`<br>${dot(cAvg)}過去平均: ${rAvg[i]?Math.round(rAvg[i].v)+`%（${rAvg[i].n}年分）`:'—'}`});
 
+  renderPerf();
+
   // まとめの数字
   const sumY=span.length?tot(Y):null;
   const lastOk=span.length&&span.every(mo=>full(get(Y-1,mo)));
@@ -281,6 +304,47 @@ function render(){
   months.forEach((mo,i)=>{h+=`<tr><td>${mo}月${cur[i]!=null&&!curFull[i]?'（途中）':''}</td><td>${fmt(cur[i])}</td><td>${fmt(last[i])}</td><td>${avg[i]?fmt(avg[i].v):'—'}</td><td>${curFull[i]&&avg[i]?pctTxt(pct(cur[i],avg[i].v)):''}</td><td>${fmt(p1[i])}</td><td>${fmt(p2[i])}</td></tr>`;});
   document.getElementById('tbl').innerHTML=h+'</table><p>単位 kWh</p>';
 }
+
+// 損失・時間ごとの PCS 別・性能比（perf.py が毎日 20:15 に書く perf.json）
+let PF=null;
+function renderPerf(){
+  if(!PF)return;
+  const Y=+document.getElementById('year').value, months=[...Array(12)].map((_,i)=>i+1);
+  const c1=css('--pcs1'), c2=css('--pcs2'), cLast=css('--last'), cThis=css('--this');
+  const g=(y,mo)=>PF.months[`${y}-${String(mo).padStart(2,'0')}`]||{};
+  const show=(id,on)=>{document.getElementById(id).style.display=on?'block':'none';return on;};
+  const loss=y=>months.map(mo=>g(y,mo).loss_kwh??null);
+  const L=loss(Y), LP=loss(Y-1), part=months.map(mo=>!full(get(Y,mo)));
+  if(show('losscard',L.some(v=>v!=null))){
+    // 合計は、去年と比べられるように、今年のそろった月と同じ月だけでも出す
+    const sum=(y,ms,k)=>ms.reduce((a,mo)=>a+(g(y,mo)[k]||0),0);
+    const same=months.filter((mo,i)=>!part[i]&&L[i]!=null&&LP[i]!=null);
+    document.getElementById('losssum').innerHTML=`<div>${Y}年の損失<b>${fmt(sum(Y,months,'loss_kwh'))} kWh・${fmt(sum(Y,months,'loss_yen'))} 円</b></div>`
+      +(same.length?`<div>同じ月どうしで ${Y-1}年と比べると<b>${fmt(sum(Y-1,same,'loss_yen'))} 円 → ${fmt(sum(Y,same,'loss_yen'))} 円</b></div>`:'');
+    document.getElementById('lg4').innerHTML=`<span style="--c:${cThis}">${Y}年</span>`+(LP.some(v=>v!=null)?`<span class="ln" style="--c:${cLast}">${Y-1}年</span>`:'');
+    bars(document.getElementById('c4'),months.map(m=>m+'月'),[{name:'損失',color:cThis,values:L,faded:part}],
+      {h:230,maxBar:40,lines:[{color:cLast,values:LP}],
+       tip:i=>{const a=g(Y,i+1),b=g(Y-1,i+1),t=o=>o.loss_kwh==null?'—':`${fmt(o.loss_kwh)} kWh（${fmt(o.loss_yen)} 円）`;
+         return `<b>${i+1}月の損失</b><br>${dot(cThis)}${Y}年: ${t(a)}<br>${dot(cLast)}${Y-1}年: ${t(b)}`;}});
+  }
+  const P=PF.profile;
+  if(show('profcard',P.days>=3)){
+    document.getElementById('profsub').textContent=`直近 30 日のうち、記録のそろった ${P.days} 日の平均。PCS2 の棒が PCS1 より低い時間に、PCS2 側へ影がかかっている可能性がある。`;
+    document.getElementById('lg5').innerHTML=`<span style="--c:${c1}">PCS1</span><span style="--c:${c2}">PCS2</span>`;
+    bars(document.getElementById('c5'),P.hours.map(String),[{name:'PCS1',color:c1,values:P.pcs1},{name:'PCS2',color:c2,values:P.pcs2}],
+      {h:220,maxBar:16,tip:i=>`<b>${P.hours[i]}時台の平均</b><br>${dot(c1)}PCS1: ${P.pcs1[i].toFixed(1)} kWh<br>${dot(c2)}PCS2: ${P.pcs2[i].toFixed(1)} kWh<br>差: ${(P.pcs1[i]-P.pcs2[i]).toFixed(1)} kWh`});
+  }
+  const R=months.map(mo=>g(Y,mo).pr??null);
+  if(show('prcard',R.some(v=>v!=null))){
+    document.getElementById('prsub').textContent=(PF.kwp?`発電量 ÷（日射量 × パネル容量 ${PF.kwp}kW）。`
+        :'発電量 ÷ 日射量を、いちばん良い月を 100% として表したもの。月が進むと、比べる相手が変わることがある。')
+      +`晴れ・曇りの影響を受けにくいので、下がっていれば影・汚れ・劣化を疑う。夏は暑さで数 % 低く出る。薄い棒は ${PF.min_days} 日分に足りない月。日射計を付け直した 2026 年 5 月から。`;
+    bars(document.getElementById('c6'),months.map(m=>m+'月'),[{name:'性能比',color:cThis,values:R,
+      faded:months.map(mo=>(g(Y,mo).pr_days||0)<PF.min_days),label:R.map(v=>v==null?'':String(Math.round(v)))}],
+      {h:220,maxBar:40,unit:'%',tip:i=>`<b>${Y}年${i+1}月の性能比</b><br>${dot(cThis)}${R[i]==null?'—':`${R[i].toFixed(0)}%（${g(Y,i+1).pr_days}日分）`}`});
+  }
+}
+fetch('perf.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.json();}).then(d=>{PF=d;if(YEARS.length)renderPerf();}).catch(()=>{});
 
 // 日ごとの発電量（その月の棒＋日射量の線＋過去の同じ月の 1 日平均）
 let D={}, DM=[], dIdx=0;

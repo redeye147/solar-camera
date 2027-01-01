@@ -17,13 +17,13 @@
   python3 box_env.py --install  crontab に登録（何度実行しても1行だけ）
   python3 box_env.py --status   「今の状態」ページに送る Pi の状態を表示するだけ（送らない）
 
-あわせて、Pi の状態（起動時刻・回線・SIM の電波・今月の通信量・再送待ち）を
+あわせて、Pi の状態（起動時刻・回線・SIM の電波・今月の通信量・再送待ち・SD カード・メモリ・負荷）を
 ConoHa の ~/archive/pi_status.json に送る（「今の状態」ページ用。回線の名前や IP は送らない）。
 
 センサーの配線（Pi のピン番号）: 3.3V=1番、SDA=3番、SCL=5番、GND=6番（または9番）
 I2C を有効にする: sudo raspi-config nonint do_i2c 0 （そのあと再起動）
 """
-import fcntl, json, os, struct, subprocess, sys, time
+import fcntl, glob, json, os, re, struct, subprocess, sys, time
 from datetime import datetime
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -204,6 +204,44 @@ def _run(cmd, timeout=10):
         return ""
 
 
+SD_ERR_RE = re.compile(r"mmc0\b.*\b(?:error|timeout|timed out)\b|I/O error.*mmcblk|mmcblk.*I/O error|EXT4-fs error", re.I)
+
+
+def health(root="/"):
+    """SD カードの空きとエラー・メモリの空き・負荷。取れないものは入れない。
+    （電圧不足は入れない。Pi Zero には見つける部品が無く、vcgencmd は常に 0x0 を返すため）"""
+    h = {}
+    try:
+        v = os.statvfs(root)
+        h["sd_total_mb"] = v.f_blocks * v.f_frsize // 1048576
+        h["sd_free_mb"] = v.f_bavail * v.f_frsize // 1048576
+    except OSError:
+        pass
+    n = None                       # ファイルシステムが見つけたエラーの累計（再起動しても残る）
+    for p in glob.glob("/sys/fs/ext4/mmcblk*/errors_count"):
+        try:
+            with open(p) as f:
+                n = (n or 0) + int(f.read())
+        except (OSError, ValueError):
+            pass
+    if n is not None:
+        h["sd_fs_errors"] = n
+    log = _run(["sudo", "-n", "dmesg"])
+    if log:                        # 今の起動から後の、カードの読み書きエラー
+        h["sd_io_errors"] = sum(1 for l in log.splitlines() if SD_ERR_RE.search(l))
+    try:
+        with open("/proc/meminfo") as f:
+            m = {l.split(":")[0]: int(l.split()[1]) for l in f if l.split()[1:2]}
+        h["mem_pct"] = round(m["MemAvailable"] / m["MemTotal"] * 100)
+    except (OSError, ValueError, KeyError, ZeroDivisionError):
+        pass
+    try:
+        h["load15"] = round(os.getloadavg()[2], 2)
+    except OSError:
+        pass
+    return h
+
+
 def pi_status(now=None):
     """「今の状態」ページ用の Pi の状態。取れないものは入れない。"""
     now = now or datetime.now()
@@ -240,6 +278,7 @@ def pi_status(now=None):
         st["retry"] = len([f for f in os.listdir(os.path.join(BASE, "retry")) if f.endswith(".jpg")])
     except OSError:
         st["retry"] = 0
+    st.update(health())
     return st
 
 
