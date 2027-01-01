@@ -13,7 +13,8 @@ IP・回線の名前は載せない（status_page.py・errlog.py の文を使う
 import json, os, sys, threading, urllib.parse, urllib.request
 from datetime import datetime, timedelta
 
-TITLE = "[今の状態] 府馬_太陽光発電所"
+TITLE = "府馬_太陽光発電所"
+KEYCAP = {"1": "1️⃣", "2": "2️⃣"}
 POWER_WAIT, WEATHER_WAIT = 25, 8     # 秒。これより遅ければ保存してある値を使う・天気は省く
 MAX_ERRORS = 3
 
@@ -41,11 +42,23 @@ def _saved_power(day):
         return None
 
 
-def power_line(now, page):
-    """page は power_hourly の 1 日分（kwh・yen・updated）。"""
+def _saved_pcs(now):
+    """pcs_watch.py の今日の最後の記録 {"1": kWh, "2": kWh}（30 分ごと）。"""
+    import pcs_watch
+    day = pcs_watch.load().get("day") or {}
+    samples = day.get("samples") if day.get("date") == now.date().isoformat() else None
+    return samples[-1][1] if samples else None
+
+
+def power_line(now, page, pcs=None, live=True):
+    """例: ⚡ 5.0kWh（160円）(PCS1️⃣:3.6,2️⃣:1.4)。時刻は見出しにあるので、保存してある古い値のときだけ付ける。"""
     if not page:
         return "⚡ 発電量を取得できません" if now.hour >= 4 else "⚡ まだ発電していません（夜間）"
-    return f"⚡ {page['kwh']:.1f}kWh（{page['yen']:,}円）{page['updated'][11:16]} 時点"
+    line = f"⚡ {page['kwh']:.1f}kWh（{page['yen']:,}円）"
+    vals = [f"{KEYCAP.get(k, k)}:{v:.1f}" for k, v in sorted((pcs or {}).items()) if v is not None]
+    if vals:
+        line += f"(PCS{','.join(vals)})"
+    return line if live or now.hour > 20 else f"{line} {page['updated'][11:16]} 時点"
 
 
 def fetch_weather(now):
@@ -109,10 +122,15 @@ def build(now=None):
     """(見出し, 本文, 写真のリンク)"""
     now = now or datetime.now()
 
+    got = {}                                           # 途中で時間切れでも、取れた分は使う
+
     def live_power():
         import power_hourly
         from mieloop import Mieloop
-        return power_hourly.update(Mieloop(), now)
+        m = Mieloop()
+        got["page"] = power_hourly.update(m, now)
+        today = now.date()
+        got["pcs"] = {k: d.get(today) for k, d in m.pcs_days(today, today).items()}
 
     def weather():
         return weather_line(fetch_weather(now), now)
@@ -134,7 +152,9 @@ def build(now=None):
     def errors():
         import status_page
         return error_lines(status_page.build(now))
-    lines = [power_line(now, res.get("p") or _saved_power(now.date())),
+    page = got.get("page")
+    lines = [power_line(now, page or _saved_power(now.date()),
+                        got.get("pcs") or safe(_saved_pcs, now), live=bool(page)),
              res["w"] or "天気を取得できません",
              safe(box_line, now, default="🌡 箱 取得できません")]
     lines += safe(errors, default=["🔧 機器の状態を取得できません"])
@@ -148,6 +168,7 @@ def main():
         from line_daily_report import line_message
         subject, body, photos = build()
         msg = line_message(subject, body, {"photos": photos})
+        msg["contents"]["size"] = "giga"               # 発電量の行が折り返さないように幅を広くする
         ok = all([line_api.reply(t, [msg]) for t in tokens])
         print(f"{datetime.now():%Y-%m-%d %H:%M} 今すぐ通知: {len(tokens)} 件 {'送信成功' if ok else '送信失敗'}")
     else:
