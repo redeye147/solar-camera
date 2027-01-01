@@ -117,6 +117,14 @@ def check_output(m, s, now, dry):
         day = s["day"] = {"date": today.isoformat(), "samples": [], "stopped": {}, "suspect": {}}
     day["samples"].append([now.strftime("%H:%M"), vals])
     day["samples"] = day["samples"][-40:]
+    if not dry:                                # 影の時間帯を調べるために残す（perf.py が使う）
+        try:
+            import perf
+            os.makedirs(perf.SAMPLES, exist_ok=True)
+            with open(os.path.join(perf.SAMPLES, f"{today:%Y%m%d}.json"), "w") as f:
+                json.dump(day["samples"], f)
+        except OSError as e:
+            print(f"PCS 別の記録を保存できず: {e}")
     if dry:
         print("今日の PCS ごとの発電量（累計 kWh）: " + "・".join(f"PCS{p} {v:g}" for p, v in sorted(vals.items())))
     if now.hour not in (WINTER_CHECK_HOURS if now.month in WINTER_MONTHS else CHECK_HOURS):

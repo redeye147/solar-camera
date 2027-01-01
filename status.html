@@ -17,6 +17,9 @@ h1{font-size:1.1em;color:#aaa;margin:0 0 4px;text-align:center;font-weight:600;}
 .mk{font-size:18px;line-height:1.3;}
 .n{font-size:13px;color:var(--text2);}
 .x{font-size:15px;line-height:1.55;margin-top:1px;white-space:pre-line;overflow-wrap:anywhere;}
+.chart{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:8px 0;display:none;}
+.chart svg{display:block;width:100%;}
+.chart text{fill:var(--text2);font-size:11px;}
 .links{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:16px;}
 .links a{background:#222;color:var(--link);border:1px solid #444;border-radius:16px;padding:6px 14px;font-size:13px;text-decoration:none;}
 .reload{display:block;margin:14px auto 0;background:#222;color:var(--text);border:1px solid #555;border-radius:8px;padding:8px 20px;font-size:14px;}
@@ -29,7 +32,8 @@ h1{font-size:1.1em;color:#aaa;margin:0 0 4px;text-align:center;font-weight:600;}
   <h1>今の状態</h1>
   <div class="upd" id="upd"></div>
   <div id="main"><div class="msg">読み込み中…</div></div>
-  <button class="reload" onclick="load()">最新にする</button>
+  <div class="chart" id="sig"></div>
+  <button class="reload" onclick="load();signal()">最新にする</button>
   <div class="links">
     <a href="/">🎥 カメラ</a><a href="power.html">📊 発電量グラフ</a><a href="errors.html">⚠️ エラー</a><a href="report.html">📄 今日の詳細</a>
   </div>
@@ -49,7 +53,26 @@ function load(){
       const c=el('div');c.appendChild(el('div','n',i.name));c.appendChild(el('div','x',i.text));b.appendChild(c);m.appendChild(b);});
   }).catch(()=>{document.getElementById('main').innerHTML='<div class="msg">データがまだありません</div>';});
 }
-load();
+// 電波の強さ（直近 7 日・1 時間ごとの、いちばん弱いとき）
+function signal(){
+  fetch('health.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.json();}).then(h=>{
+    const box=document.getElementById('sig'),P=h.signal.map(p=>[new Date(p[0].replace(' ','T')),p[1]]);
+    if(P.length<2)return;
+    box.style.display='block';box.textContent='';
+    box.appendChild(el('div','n','SIM の電波の強さ（1 時間ごとの、いちばん弱いとき。20% 未満は ⚠️）'));
+    const W=box.clientWidth-24,H=130,L=34,B=20,T=8,a=P[0][0],z=P[P.length-1][0];
+    const x=t=>L+(W-L-6)*(t-a)/Math.max(1,z-a),y=v=>T+(H-T-B)*(1-v/100);
+    let s='';
+    [0,50,100].forEach(v=>{s+=`<line x1="${L}" x2="${W-6}" y1="${y(v)}" y2="${y(v)}" stroke="#333"/><text x="${L-5}" y="${y(v)+4}" text-anchor="end">${v}%</text>`;});
+    s+=`<line x1="${L}" x2="${W-6}" y1="${y(20)}" y2="${y(20)}" stroke="#ffb74d" stroke-dasharray="4 4" stroke-opacity=".6"/>`;
+    const d=new Date(a);d.setHours(0,0,0,0);
+    for(;d<=z;d.setDate(d.getDate()+1))if(d>=a&&x(d)<W-24)s+=`<text x="${x(d)}" y="${H-5}" text-anchor="middle">${d.getMonth()+1}/${d.getDate()}</text>`;
+    let p='',prev=null;P.forEach(q=>{p+=(prev&&q[0]-prev<=72e5?'L':'M')+x(q[0]).toFixed(1)+','+y(q[1]).toFixed(1);prev=q[0];});
+    s+=`<path d="${p}" fill="none" stroke="#338ced" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    box.insertAdjacentHTML('beforeend',`<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${s}</svg>`);
+  }).catch(()=>{});
+}
+load();signal();
 </script>
 </body>
 </html>

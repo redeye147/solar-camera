@@ -10,7 +10,7 @@
   python3 power_hourly.py                今日の分を書く
   python3 power_hourly.py --backfill 30  過去 30 日のうち、まだ無い日を書く
 """
-import json, os, sys
+import json, os, sys, time
 from datetime import datetime, timedelta
 
 OUT = "/var/www/html/solar/hourly"
@@ -79,13 +79,17 @@ def update(m, now, out=OUT):
     return page
 
 
-def backfill(m, days, now, out=OUT):
+def backfill(m, days, now, out=OUT, limit=None):
+    """過去 days 日のうち、まだ無い日を新しい順に書く（limit 日まで）。"""
     n = 0
-    for i in range(1, days + 1):
+    for i in range(1, min(days, KEEP_DAYS) + 1):
+        if limit is not None and n >= limit:
+            break
         d = now.date() - timedelta(days=i)
         if not os.path.exists(os.path.join(out, d.strftime("%Y%m%d") + ".json")):
             save_day(m, d, now, out)
             n += 1
+            time.sleep(0.5)                    # みえるーぷに続けて負担をかけない
     write_index(now, out)
     return n
 

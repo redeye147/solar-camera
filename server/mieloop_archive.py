@@ -24,6 +24,7 @@ IRR_FROM = "2026-05-04"                   # 日射計を付け直した日（そ
 PCS_COLS = {"1": "pcs1_kwh", "2": "pcs2_kwh"}
 RECENT_DAYS = 7          # 毎日取り直す日数（みえるーぷ側の後からの修正も反映する）
 BACKFILL_MAX_YEARS = 20
+HOURLY_PER_NIGHT = 60
 
 
 def load():
@@ -108,9 +109,18 @@ def write_monthly(rows, path=MONTHLY_JSON):
     print(f"グラフ用データ: {path}（{len(months)} か月）")
 
 
+def write_perf(rows):
+    try:
+        import perf
+        perf.write(rows)
+    except Exception as e:
+        print(f"性能比を作れず（{type(e).__name__}: {e}）")
+
+
 def main():
     if "--chart" in sys.argv:            # グラフ用データだけ作り直す（みえるーぷには接続しない）
         write_monthly(load())
+        write_perf(load())
         return
     m = Mieloop()
     rows = load()
@@ -143,6 +153,15 @@ def main():
         write_monthly(rows)
     except Exception as e:               # グラフが作れなくても保存は済んでいる
         print(f"グラフ用データを作れず（{type(e).__name__}: {e}）")
+    try:                                 # 性能比に使う過去の 1 時間ごとのデータを、毎晩少しずつ集める
+        import power_hourly
+        now = datetime.now()
+        n = power_hourly.backfill(m, (today - date.fromisoformat(IRR_FROM)).days, now, limit=HOURLY_PER_NIGHT)
+        if n:
+            print(f"1 時間ごとの過去の分: {n} 日を追加")
+    except Exception as e:
+        print(f"1 時間ごとの過去の分を取れず（{type(e).__name__}: {e}）")
+    write_perf(rows)
 
 
 if __name__ == "__main__":

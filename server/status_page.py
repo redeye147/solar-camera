@@ -14,10 +14,13 @@
 以外の起動は「予定外の再起動」。回線の見張りの再起動でもなければ、エラー履歴（種類「再起動」）に残し、
 日報に ⚠️ を出す（ウォッチドッグの再起動・停電・手動など）。
 
+Pi の健康記録（電波・SD カードの空き・メモリ・負荷）を 10 分ごとに ~/archive/pi_health.csv に残し、
+直近 7 日分の電波を health.json に書く（status.html のグラフ用）。回線断などを後から調べるため。
+
 使い方: python3 status_page.py          作る
         python3 status_page.py --print  作らずに表示する
 """
-import json, os, sys
+import csv, json, os, sys
 from datetime import datetime, timedelta
 
 HOME = os.path.expanduser("~")
@@ -26,6 +29,14 @@ PI_STATUS = os.path.join(HOME, "archive/pi_status.json")
 PI_STALE_MIN = 15          # Pi からの連絡がこれより古ければ ❌
 BOOTS = os.path.join(HOME, "archive/pi_boots.jsonl")
 NET_ALERTS = ("/var/www/html/solar/network_alert.txt", os.path.join(HOME, "archive/network_alert.log"))
+HEALTH = os.path.join(HOME, "archive/pi_health.csv")
+HEALTH_JSON = "/var/www/html/solar/health.json"
+HEALTH_COLS = ["time", "signal", "tech", "sd_free_mb", "sd_fs_errors", "sd_io_errors", "mem_pct", "load15"]
+HEALTH_EVERY_MIN = 10      # この間隔で残す
+HEALTH_KEEP_DAYS = 180
+SD_FREE_WARN = 15          # SD カードの空き（%）がこれ未満なら ⚠️
+MEM_WARN = 10              # メモリの空き（%）がこれ未満のまま 3 回（約 30 分）続いたら ⚠️
+LOAD_WARN = 4.0            # 15 分の平均の負荷（Pi Zero は 1 で手いっぱい）。撮影や送信では超えない値
 OK, WARN, NG, NA = "ok", "warn", "ng", "na"
 
 
@@ -89,7 +100,65 @@ def pi_items(now, path=PI_STATUS):
                       f"{st['traffic_from']}から {st['traffic_mb']:,}MB / {lim:,}MB（{pct:.0f}%）"))
     if st.get("retry"):
         items.append(("再送待ち", WARN, f"送れていない写真 {st['retry']} 枚（つながれば自動で送る）"))
-    return items, alive
+    return items + health_items(st, alive), alive
+
+
+def health_items(st, alive, path=None):
+    """SD カードとメモリ・負荷。古い Pi のプログラムからは届かないので、そのときは出さない。"""
+    out = []
+    if st.get("sd_total_mb"):
+        pct = st["sd_free_mb"] / st["sd_total_mb"] * 100
+        err = (st.get("sd_fs_errors") or 0) + (st.get("sd_io_errors") or 0)
+        known = "sd_fs_errors" in st or "sd_io_errors" in st
+        txt = f"空き {st['sd_free_mb'] / 1024:.1f}GB（{pct:.0f}%）" + (
+            f"\n読み書きエラー {err} 件（カードの交換を考える）" if err else "・エラーなし" if known else "")
+        out.append(("SDカード", WARN if err or pct < SD_FREE_WARN else OK, txt))
+    if "mem_pct" in st:
+        last = [r.get("mem_pct") for r in health_rows(path)[-3:]]
+        low = len(last) == 3 and all(v not in (None, "") and float(v) < MEM_WARN for v in last)
+        busy = (st.get("load15") or 0) > LOAD_WARN
+        txt = f"メモリの空き {st['mem_pct']}%" + (f"・負荷 {st['load15']:.1f}" if "load15" in st else "")
+        out.append(("Piの余裕", WARN if low or busy else OK, txt + ("\n重くなっています" if low or busy else "")))
+    return out if alive else [(n, NA, t) for n, _, t in out]
+
+
+def health_rows(path=None):
+    try:
+        with open(path or HEALTH, newline="", encoding="utf-8") as f:
+            return list(csv.DictReader(f))
+    except OSError:
+        return []
+
+
+def track_health(now, src=PI_STATUS, path=HEALTH, out=HEALTH_JSON):
+    """Pi の健康記録を 1 行足し、グラフ用の JSON を書く。同じ知らせは二度書かない。"""
+    st = _load(src, {}) or {}
+    t = _t(st.get("time"))
+    rows = health_rows(path)
+    last = _t(rows[-1]["time"]) if rows else None
+    if not t or (last and t - last < timedelta(minutes=HEALTH_EVERY_MIN)):
+        return
+    rows.append({c: st.get(c, "") for c in HEALTH_COLS})
+    limit = f"{now - timedelta(days=HEALTH_KEEP_DAYS):%Y-%m-%d %H:%M}"
+    if len(rows) == 1 or rows[0]["time"] < limit:          # 初回と、古い行を捨てるときだけ全部書き直す
+        rows = [r for r in rows if r["time"] >= limit]
+        with open(path + ".tmp", "w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, HEALTH_COLS)
+            w.writeheader()
+            w.writerows(rows)
+        os.replace(path + ".tmp", path)
+    else:
+        with open(path, "a", newline="", encoding="utf-8") as f:
+            csv.DictWriter(f, HEALTH_COLS).writerow(rows[-1])
+    since = f"{now - timedelta(days=7):%Y-%m-%d %H:%M}"
+    hours = {}                                             # 1 時間ごとの、いちばん弱いときの電波
+    for r in rows:
+        if r["time"] >= since and r["signal"] not in (None, ""):
+            k = r["time"][:13]
+            hours[k] = min(hours.get(k, 999), int(r["signal"]))
+    with open(out + ".tmp", "w", encoding="utf-8") as f:
+        json.dump({"updated": f"{now:%Y-%m-%d %H:%M}", "signal": [[k + ":00", v] for k, v in sorted(hours.items())]}, f)
+    os.replace(out + ".tmp", out)
 
 
 def camera_items(now):
@@ -264,3 +333,7 @@ if __name__ == "__main__":
             track_boot()
         except Exception as e:
             print(f"起動の記録に失敗: {e}")
+        try:
+            track_health(datetime.now())
+        except Exception as e:
+            print(f"健康記録に失敗: {e}")
