@@ -19,6 +19,8 @@ Pi の健康記録（電波・SD カードの空き・メモリ・負荷）を 1
 
 使い方: python3 status_page.py          作る
         python3 status_page.py --print  作らずに表示する
+        python3 status_page.py --ack    直近 24 時間の予定外の再起動を「確認済み（自分でした）」にする
+        python3 status_page.py --ack "2027-01-02 14:53"   その時刻の起動だけ（エラーのページのボタンが使う）
 """
 import csv, json, os, sys
 from datetime import datetime, timedelta
@@ -298,6 +300,30 @@ def track_boot(path=PI_STATUS, boots=BOOTS, alerts=NET_ALERTS, record=None):
     return reason
 
 
+def ack_boot(when=None, now=None, boots=BOOTS):
+    """予定外の再起動を「確認済み」にして、⚠️・日報・今日の異常から外す。外した起動時刻の一覧を返す。
+    when（"YYYY-MM-DD HH:MM"）が無ければ直近 24 時間の全部。"""
+    import errlog
+    now = now or datetime.now()
+    try:
+        with open(boots, encoding="utf-8") as f:
+            rows = [json.loads(l) for l in f if l.strip()]
+    except (OSError, ValueError):
+        return []
+    done = []
+    for b in rows:
+        t = _t(b.get("boot"))
+        if t and b.get("reason") == "原因不明" and (b["boot"] == when if when else t >= now - timedelta(hours=24)):
+            b["reason"] = "確認済み"
+            done.append(b["boot"])
+    if done:
+        with open(boots + ".tmp", "w", encoding="utf-8") as f:
+            f.writelines(json.dumps(b, ensure_ascii=False) + "\n" for b in rows)
+        os.replace(boots + ".tmp", boots)
+        errlog.ack("再起動", done, "再起動（自分で行ったもの・確認済み）")
+    return done
+
+
 def unplanned_boots(since, boots=BOOTS):
     """since 以降の予定外（原因不明）の起動時刻の一覧。"""
     out = []
@@ -321,6 +347,12 @@ def write(data, out=OUT):
 
 
 if __name__ == "__main__":
+    if "--ack" in sys.argv:
+        arg = sys.argv[sys.argv.index("--ack") + 1:]
+        got = ack_boot(arg[0] if arg else None)
+        write(build())                                     # 「今の状態」にもすぐ反映する
+        print("確認済みにしました: " + "・".join(got) if got else "対象の再起動がありません")
+        sys.exit(0 if got else 3)
     d = build()
     if "--print" in sys.argv:
         mark = {OK: "✅", WARN: "⚠️", NG: "❌", NA: "ー"}
