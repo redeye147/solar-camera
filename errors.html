@@ -19,6 +19,13 @@ h1{font-size:1.1em;color:#aaa;margin:0 0 4px;text-align:center;font-weight:600;}
 .item .h{display:flex;gap:8px;align-items:baseline;font-size:12px;color:var(--text2);}
 .item .k{background:#2a2a2a;border-radius:4px;padding:0 6px;color:var(--text);}
 .item .x{font-size:14px;line-height:1.6;margin-top:2px;overflow-wrap:anywhere;}
+.ack{background:#222;color:var(--link);border:1px solid #444;border-radius:14px;padding:4px 12px;font-size:12px;margin-top:6px;cursor:pointer;}
+dialog{background:var(--card);color:var(--text);border:1px solid #555;border-radius:10px;padding:16px;max-width:300px;font-size:14px;line-height:1.6;}
+dialog::backdrop{background:#000a;}
+dialog input{width:100%;box-sizing:border-box;background:#111;color:var(--text);border:1px solid #555;border-radius:6px;padding:8px;font-size:16px;margin:8px 0;}
+dialog .b{display:flex;gap:8px;justify-content:flex-end;}
+dialog button{background:#222;color:var(--text);border:1px solid #555;border-radius:8px;padding:6px 14px;font-size:14px;cursor:pointer;}
+#ackmsg{color:var(--warn);font-size:13px;min-height:1.4em;}
 .links{text-align:center;font-size:13px;margin-top:18px;}
 .links a{color:var(--link);text-decoration:none;margin:0 10px;}
 .msg{text-align:center;color:var(--text2);margin:40px 0;}
@@ -32,6 +39,13 @@ h1{font-size:1.1em;color:#aaa;margin:0 0 4px;text-align:center;font-weight:600;}
   <div id="list"><p class="msg">読み込み中…</p></div>
   <div class="links"><a href="report.html">今日の詳細</a><a href="/">カメラのページ</a></div>
 </div>
+<dialog id="dlg"><form id="ackform">
+  <b>この再起動は自分で行ったものですか？</b><br><span id="ackt"></span><br>
+  エラーから外し、「確認済み」にします。
+  <input id="pin" type="password" inputmode="text" autocomplete="off" placeholder="暗証番号（写真の削除と同じ）">
+  <div id="ackmsg"></div>
+  <div class="b"><button type="button" id="no">やめる</button><button id="yes">確認済みにする</button></div>
+</form></dialog>
 <script>
 // データは errors.json（ConoHa の errlog.py が毎時と、異常を知らせたときに作る）
 const W='日月火水木金土';
@@ -48,10 +62,22 @@ function render(){
       list.appendChild(el('div','day',`${+d.slice(5,7)}/${+d.slice(8,10)}（${W[dt.getDay()]}）`));}
     const box=el('div','item'+(i.ok?' ok':''));
     const h=el('div','h');h.appendChild(el('span',null,i.t.slice(11,16)));h.appendChild(el('span','k',i.kind));
-    if(i.ok)h.appendChild(el('span',null,'✅ 復旧'));
-    box.appendChild(h);box.appendChild(el('div','x',i.text));list.appendChild(box);
+    if(i.ok)h.appendChild(el('span',null,i.ack?'✅ 確認済み':'✅ 復旧'));
+    box.appendChild(h);box.appendChild(el('div','x',i.text));
+    if(!i.ok&&i.kind==='再起動'&&i.text.startsWith('予定外の再起動')){const b=el('button','ack','自分で再起動した');b.onclick=()=>ask(i);box.appendChild(b);}
+    list.appendChild(box);
   });
 }
+// 「自分で再起動した」: 暗証番号を確かめて、確認済みにする
+const dlg=document.getElementById('dlg'), $=id=>document.getElementById(id);
+let target=null;
+function ask(i){target=i;$('ackt').textContent=i.t.replace(/-/g,'/');$('pin').value='';$('ackmsg').textContent='';$('yes').disabled=false;dlg.showModal();}
+$('no').onclick=()=>dlg.close();
+$('ackform').onsubmit=e=>{e.preventDefault();$('yes').disabled=true;$('ackmsg').textContent='送っています…';
+  fetch('/capture/ack',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({t:target.t,pin:$('pin').value})})
+    .then(r=>r.json().catch(()=>({message:'受け口がまだ新しくなっていません'})).then(d=>{if(!r.ok)throw new Error(d.message||'失敗しました');}))
+    .then(()=>{target.ok=true;target.ack=true;target.text='再起動（自分で行ったもの・確認済み）';dlg.close();render();})
+    .catch(x=>{$('ackmsg').textContent=x.message;$('yes').disabled=false;});};
 fetch('errors.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.json();}).then(d=>{
   items=d.items||[];
   document.getElementById('upd').textContent=(d.updated||'')+' 更新';

@@ -79,7 +79,7 @@ def collect():
     seen, out = set(), []
     for it in network_items() + event_items():
         it = {"t": it["t"], "kind": it.get("kind") or kind_of(it["text"]),
-              "text": clean(it["text"]), "ok": bool(it.get("ok"))}
+              "text": clean(it["text"]), "ok": bool(it.get("ok")), **({"ack": True} if it.get("ack") else {})}
         key = (it["t"], it["text"])
         if key not in seen:
             seen.add(key)
@@ -96,6 +96,18 @@ def write(path=None):
         json.dump(data, f, ensure_ascii=False)
     os.replace(tmp, path)
     return data
+
+
+def ack(kind, times, text):
+    """record() で残した行（kind と時刻が一致）を、確認済み（ok 扱い）に書きかえる。"""
+    items = event_items()
+    for e in items:
+        if e.get("kind") == kind and e.get("t") in times:
+            e.update(text=text, ok=True, ack=True)
+    with open(EVENTS + ".tmp", "w", encoding="utf-8") as f:
+        f.writelines(json.dumps(e, ensure_ascii=False) + "\n" for e in items)
+    os.replace(EVENTS + ".tmp", EVENTS)
+    write()
 
 
 def record(kind, text, ok=False, when=None, once_per_day=False):

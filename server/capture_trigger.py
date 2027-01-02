@@ -7,6 +7,8 @@ nginx の /capture → 127.0.0.1:5001/capture（前方一致なので /capture/d
   POST /capture/delete   写真を 1 枚削除する（{"file": "20261231_1510.jpg", "pin": "…"}）。
                          閲覧サイトにはパスワードが無いので、削除だけは暗証番号が要る。
                          消した写真は ~/trash/ に移し、TRASH_DAYS 日後に本当に消す（それまでは元に戻せる）。
+  POST /capture/ack      エラーのページの「自分で再起動した」（{"t": "2027-01-02 14:53", "pin": "…"}。削除と同じ暗証番号）。
+                         ~/status_page.py --ack を動かして、予定外の再起動を確認済みにする
   POST /capture/line     LINE の Webhook。署名（~/.solar_line.conf の secret）を確かめ、メニューの
                          「今すぐ通知」なら ~/line_now.py を起動して押した人に返事する
                          （返事の中身は line_now.py なので、直しても再起動は要らない）
@@ -26,10 +28,12 @@ HOME = os.path.expanduser("~solar") if os.path.isdir(os.path.expanduser("~solar"
 TRASH = os.path.join(HOME, "trash")
 PIN_CONF = os.path.join(HOME, ".solar_delete.conf")
 LINE_CONF = os.path.join(HOME, ".solar_line.conf")
+STATUS_PAGE = os.path.join(HOME, "status_page.py")
 LINE_NOW = os.path.join(HOME, "line_now.py")
 LINE_LOG = os.path.join(HOME, "line_now.log")
 _line_slots = threading.BoundedSemaphore(3)          # 連打されても同時に動かすのは 3 つまで
 TRASH_DAYS = 30
+TIME_RE = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$")
 NAME_RE = re.compile(r"^\d{8}_\d{4}(_\d+)?\.jpg$")
 MAX_FAIL, LOCK_SEC = 5, 15 * 60
 _fail = {"count": 0, "until": 0.0}
@@ -71,22 +75,49 @@ def clean_trash(now=None):
                 os.remove(p)
 
 
-def delete_photo(name, pin, now=None):
-    """(HTTP の番号, 返事) を返す。"""
-    now = now or time.time()
+def pin_error(pin, now):
+    """暗証番号が正しければ None、だめなら (HTTP の番号, 返事)。続けて間違えると LOCK_SEC 秒受け付けない。"""
     if now < _fail["until"]:
         return 429, {"status": "locked", "message": f"暗証番号を続けて間違えたため、{int((_fail['until'] - now) // 60) + 1} 分ほど待ってください"}
-    if not isinstance(name, str) or not NAME_RE.match(name):
-        return 400, {"status": "error", "message": "写真の名前が正しくありません"}
-    ok = check_pin(pin)
+    ok = check_pin(pin if isinstance(pin, str) else "")
     if ok is None:
-        return 503, {"status": "error", "message": "削除の暗証番号が決まっていません（管理する人が設定します）"}
+        return 503, {"status": "error", "message": "暗証番号が決まっていません（管理する人が設定します）"}
     if not ok:
         _fail["count"] += 1
         if _fail["count"] >= MAX_FAIL:
             _fail.update(count=0, until=now + LOCK_SEC)
         return 403, {"status": "error", "message": "暗証番号が違います"}
     _fail["count"] = 0
+    return None
+
+
+def ack_boot(t, pin, now=None):
+    """(HTTP の番号, 返事) を返す。"""
+    if not isinstance(t, str) or not TIME_RE.match(t):
+        return 400, {"status": "error", "message": "時刻が正しくありません"}
+    err = pin_error(pin, now or time.time())
+    if err:
+        return err
+    try:
+        r = subprocess.run([sys.executable, STATUS_PAGE, "--ack", t], capture_output=True, timeout=60)
+    except subprocess.TimeoutExpired:
+        return 500, {"status": "error", "message": "時間がかかりすぎています。あとでもう一度試してください"}
+    if r.returncode == 3:
+        return 404, {"status": "error", "message": "その再起動の記録がありません（もう確認済みかもしれません）"}
+    if r.returncode:
+        print(r.stderr.decode(errors="replace")[-500:], file=sys.stderr)
+        return 500, {"status": "error", "message": "確認済みにできませんでした"}
+    return 200, {"status": "ok", "message": "確認済みにしました"}
+
+
+def delete_photo(name, pin, now=None):
+    """(HTTP の番号, 返事) を返す。"""
+    now = now or time.time()
+    if not isinstance(name, str) or not NAME_RE.match(name):
+        return 400, {"status": "error", "message": "写真の名前が正しくありません"}
+    err = pin_error(pin, now)
+    if err:
+        return err
     src = os.path.join(IMAGE_DIR, name)
     if not os.path.isfile(src):
         return 404, {"status": "error", "message": "その写真はもうありません"}
@@ -162,6 +193,12 @@ def make_app():
     def delete():
         d = request.get_json(silent=True) or {}
         code, body = delete_photo(d.get("file"), d.get("pin"))
+        return jsonify(body), code
+
+    @app.route('/capture/ack', methods=['POST'])
+    def ack():
+        d = request.get_json(silent=True) or {}
+        code, body = ack_boot(d.get("t"), d.get("pin"))
         return jsonify(body), code
 
     @app.route('/capture/line', methods=['POST'])
