@@ -5,8 +5,8 @@
   var phone=/Android|iPhone|iPad|Mobile|Line\//i.test(navigator.userAgent), inLine=/\bLine\//i.test(navigator.userAgent);
   var css=document.createElement('style');
   css.textContent='#navbar{position:sticky;top:0;z-index:50;display:flex;gap:8px;align-items:center;background:#111e;padding:8px 0;margin:-8px 0 8px;font-family:sans-serif;}'
-    +'#navbar button,#navbar a{background:#222;color:#eee;border:1px solid #555;border-radius:18px;padding:8px 14px;font-size:14px;line-height:1.2;text-decoration:none;cursor:pointer;white-space:nowrap;}'
-    +'#navbar .close{margin-left:auto;}#navmsg{position:fixed;left:16px;right:16px;bottom:24px;z-index:60;background:#333;color:#fff;border:1px solid #777;border-radius:10px;padding:12px;font:14px/1.6 sans-serif;text-align:center;}';
+    +'#navbar button,#navbar a{margin:0;background:#222;color:#eee;border:1px solid #555;border-radius:18px;padding:8px 14px;font-size:14px;line-height:1.2;text-decoration:none;cursor:pointer;white-space:nowrap;}'
+    +'#navbar button.close{margin-left:auto;}#navmsg{position:fixed;left:16px;right:16px;bottom:24px;z-index:60;background:#333;color:#fff;border:1px solid #777;border-radius:10px;padding:12px;font:14px/1.6 sans-serif;text-align:center;}';
   document.head.appendChild(css);
   var bar=document.createElement('div');bar.id='navbar';
   function add(tag,text,cls){var e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;if(tag==='button')e.type='button';bar.appendChild(e);return e;}
