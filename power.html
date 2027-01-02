@@ -531,5 +531,6 @@ fetch('hourly/index.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(
 fetch('power_monthly.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.json();}).then(init)
   .catch(()=>{document.getElementById('msg').textContent='データがまだありません（ConoHa で mieloop_archive.py --chart を実行）';});
 </script>
+<script src="/nav.js"></script>
 </body>
 </html>

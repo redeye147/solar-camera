@@ -60,5 +60,6 @@ document.getElementById('bm').onclick=()=>{mode='m';show();};
 fetch('timelapse/index.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.json();})
   .then(j=>{idx=j;show();}).catch(()=>{show();});
 </script>
+<script src="/nav.js"></script>
 </body>
 </html>

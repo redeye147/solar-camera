@@ -88,5 +88,6 @@ fetch('errors.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.json(
   render();
 }).catch(()=>{document.getElementById('list').innerHTML='<p class="msg">まだエラー履歴がありません（毎時作られます）</p>';});
 </script>
+<script src="/nav.js"></script>
 </body>
 </html>
