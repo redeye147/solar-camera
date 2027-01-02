@@ -161,6 +161,7 @@ Raspberry Pi の crontab：
 | `server/status_page.py` + `status.html` | 「今の状態」ページ（LINE メニュー左上）。5 分ごと（cron）に Pi の連絡・カメラ・PCS・箱・回線・SIM 通信量・今日の異常をまとめて `/var/www/html/solar/status.json` に書く。Pi から 15 分以上連絡が無いと ❌。`--print` で表示だけ |
 | Pi の健康記録 | `box_env.py` が SD カードの空き・読み書きエラー・メモリ・負荷も送り、`status_page.py` が電波と一緒に 10 分ごとに `~/archive/pi_health.csv` に残す（180 日分）。「今の状態」に SDカード・Piの余裕 と電波のグラフ（直近 7 日）を出す。電圧不足は、Pi Zero に見つける部品が無いので入れていない |
 | 再起動の確認済み | エラーのページ（errors.html）の「自分で再起動した」（暗証番号は写真の削除と同じ）か、ConoHa の `python3 ~/status_page.py --ack`（直近 24 時間の分）で、予定外の再起動を ⚠️・日報・今日の異常から外す。受け口は `capture_trigger.py` の `/capture/ack`（反映には root での入れ替えが必要） |
+| `nav.js` | 閲覧サイトの全ページ共通の上のバー（← 戻る・🏠 メニュー・✕ 閉じる）。LINE の中のブラウザで閉じる・戻るができないことがあるため。閉じるはスマホだけに出る |
 | `server/line_api.py` | ConoHa から LINE（Messaging API）へ直接送る。`~/.solar_line.conf`（chmod 600、`--setup` で作成）があるときだけ使い、日報・月報は LINE へ直接、異常ログ・撮影停止/復旧はメールと LINE の両方へ。設定が無ければ今までどおりメール → GAS。`--test` で送信テスト、`--richmenu` でトーク画面の下のメニュー（`server/richmenu.png`：カメラ・発電量グラフ・エラー・今日の詳細）を設定。異常ログは LINE には「何が何回・復旧したか」の数行だけ送り、全件はメールとエラーページ | - |
 | `menu.html` | パソコン用の入口ページ（https://solar.redeye-lab.com/menu.html）。最新の写真・今の状態の一覧と、各ページ（今の状態・カメラ・発電量グラフ・エラー・今日の詳細・タイムラプス・月の合成写真）へのボタン。5 分ごとに読み直す |
 | `server/capture_trigger.py` | 「今すぐ撮影」・**写真の削除**・LINE の「今すぐ通知」の受け口（solar-trigger.service・root 所有で deploy.sh では配置しない）。カメラのページで写真を選び「🗑 この写真を削除」→ 確認の画面で暗証番号 → `~/trash/` に移す（30 日で消える。`--restore 名前` で戻す）。暗証番号は `--set-pin` で決める。5 回続けて間違えると 15 分受け付けない |
